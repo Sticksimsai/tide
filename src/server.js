@@ -181,8 +181,11 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       catch (err) { console.warn('[prepare] could not shrink image:', err.message); }
       imageUrl = `${base}/m/${id}.${ext}`;
       uri = `${base}/m/${id}.json`;
-      const meta = { ...cleanMeta(md), image: imageUrl, showName: true, createdOn: base };
+      // Same fields, in the same shape, as pump.fun's own coin details, so every terminal can read them.
+      const meta = { name, symbol, description: md.description || '', image: imageUrl, showName: true, createdOn: 'https://pump.fun', ...(md.twitter ? { twitter: md.twitter } : {}), website: md.website };
       await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, mime, b64, JSON.stringify(meta)]);
+      // Ready in memory before the coin exists, so the first rush of requests never waits on the database.
+      mediaCache.set(id, Promise.resolve({ mime, meta: JSON.stringify(meta), buf: Buffer.from(b64, 'base64') }));
     }
     const w = vault.newWallet();
     if (needSwap) {
