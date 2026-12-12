@@ -260,6 +260,11 @@ app.get('/api/coins', async (_req, res) => {
   res.json(await Promise.all(rows.map(async (c) => ({ ...c, ...(await solView(c)), beat_volume: vm.get(c.id) || '0', ticks: await engine.getTicks(c.id, 240) }))));
 });
 
+app.get('/api/main', async (_req, res) => {
+  const ticks = cfg.MAIN_MINT ? await engine.getTicks(0) : [];
+  res.json({ mint: cfg.MAIN_MINT, symbol: 'TIDE', name: 'Tide', image: '/tide-token.png', live: ticks.length > 0, ticks, sol_usd: await getSolUsd() });
+});
+
 app.get('/api/featured', async (_req, res) => {
   const [p] = cfg.FEATURED_MINT
     ? [{ mint: cfg.FEATURED_MINT }]
@@ -333,7 +338,7 @@ app.get('/api/stats', async (_req, res) => {
   );
   const [d] = await db.q("select count(*)::int as drips from events where kind='drip'");
   const [b] = await db.q("select count(*)::int as beats, coalesce(sum(lamports),0)::text as beat_volume from events where kind in ('support','trim','pulse')");
-  res.json({ ...s, ...d, ...b, split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, dryRun: cfg.DRY_RUN, site: cfg.SITE_NAME });
+  res.json({ ...s, ...d, ...b, split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, dryRun: cfg.DRY_RUN, site: cfg.SITE_NAME, main: cfg.MAIN_MINT });
 });
 
 app.get('/coin/:mint', (_req, res) => res.sendFile(path.join(pub, 'coin.html')));

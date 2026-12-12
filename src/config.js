@@ -10,6 +10,7 @@ module.exports = {
   JUP_API_KEY: process.env.JUP_API_KEY || '',
   GAS_PAYER_SECRET: process.env.GAS_PAYER_SECRET || '', // base58 key of a small SOL wallet that pays claim fees for empty coin wallets
   MASTER_KEY: process.env.MASTER_KEY || '', // 64 hex chars, encrypts project wallet keys
+  MAIN_MINT: process.env.MAIN_MINT || '44UJSKZMPFE221ejFb5CDP8CW8hjLPzHyB4PpwKQpump', // $TIDE, the launchpad's own token
   FEATURED_MINT: process.env.FEATURED_MINT || '', // coin shown on the home dashboard (default: most fees)
   PUBLIC_URL: process.env.PUBLIC_URL || '', // e.g. https://launchontide.fun (defaults to the request host)
   SITE_NAME: process.env.SITE_NAME || 'Tide',

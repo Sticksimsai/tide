@@ -105,8 +105,6 @@ function startDashboard(mint, mount) {
     document.getElementById('d-bucket-sub').textContent = pot >= min
       ? (c.paired ? `${pairName(c)} for holders next drop` : `buys ${pairName(c)} for holders next drop`)
       : `rolls over until it reaches ${fmt(min, 2)} SOL`;
-    document.getElementById('pillslot').innerHTML = `<span class="pill" id="d-pill" title="Copy contract address"><b>$${esc(c.symbol || '')}</b><span class="dim full">${short(c.mint)}</span>⧉</span>`;
-    document.getElementById('d-pill').onclick = () => navigator.clipboard.writeText(c.mint);
     const mm = document.getElementById('mmwallet');
     if (mm) mm.innerHTML = `<a href="https://solscan.io/account/${c.wallet}" target="_blank" rel="noopener">Coin wallet ${short(c.wallet)}</a>`;
     document.title = `$${c.symbol || short(mint)} · Tide`;

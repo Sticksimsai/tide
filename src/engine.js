@@ -269,6 +269,16 @@ async function dripTick() {
   }
 }
 
+// Main token ($TIDE): price only, for the homepage chart. No beat, no airdrop.
+// Stored as project_id 0. Quietly does nothing until the mint exists on chain.
+async function mainTick() {
+  if (!cfg.MAIN_MINT) return;
+  try {
+    const price = await chain.price(cfg.MAIN_MINT, 6);
+    if (price > 0) pushTick(0, price);
+  } catch {}
+}
+
 function every(ms, fn) {
   const run = async () => {
     try { await fn(); } catch (e) { log('loop error', e.message); }
@@ -289,6 +299,7 @@ function run() {
   every(cfg.LOCK_CHECK_EVERY_MS, lockTick);
   every(cfg.CLAIM_EVERY_MS, claimTick);
   every(cfg.BEAT_TICK_MS, beatTick);
+  every(cfg.BEAT_TICK_MS, mainTick);
   every(Math.min(Math.floor(cfg.DRIP_EVERY_MS / 4), 20_000), dripTick);
   log(`engine started${cfg.DRY_RUN ? ' (DRY_RUN, simulated chain)' : ''}`);
 }

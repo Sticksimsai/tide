@@ -17,12 +17,22 @@ function startHome(mount) {
   </section>
   <section class="board">
     <div class="chartwrap">
+      <div class="charttabs" id="h-tabs">
+        <button data-v="main" class="on"><img src="/tide-token.png" alt="" width="16" height="16">$TIDE</button>
+        <button data-v="all">All coins</button>
+        <span class="mono dim" id="h-mainnote"></span>
+      </div>
       <div class="tf" id="h-tf">${HTF.map(([l], i) => `<button data-i="${i}" class="${i === 1 ? 'on' : ''}">${l}</button>`).join('')}</div>
       <canvas class="chart" id="h-chart"></canvas>
     </div>
     <div class="tape"><h4>All coins</h4><div id="h-tape"></div></div>
   </section>`;
-  let tf = 1, data = null, seen = null;
+  let tf = 1, data = null, seen = null, main = null, view = 'main';
+  document.querySelectorAll('#h-tabs button').forEach((b) => (b.onclick = () => {
+    view = b.dataset.v;
+    document.querySelectorAll('#h-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    paint();
+  }));
   document.querySelectorAll('#h-tf button').forEach((b) => (b.onclick = () => {
     tf = Number(b.dataset.i);
     document.querySelectorAll('#h-tf button').forEach((x) => x.classList.toggle('on', x === b));
@@ -31,12 +41,20 @@ function startHome(mount) {
 
   function paint() {
     if (!data) return;
+    const cv = document.getElementById('h-chart');
+    const showMain = view === 'main' && main && main.live;
+    document.getElementById('h-mainnote').textContent = view === 'main' && !(main && main.live) ? 'chart appears once $TIDE is trading' : '';
     let ms = HTF[tf][1];
+    if (showMain) {
+      if (!ms) ms = Math.max(5e3, Math.ceil(((main.ticks.at(-1)?.[0] || 0) - (main.ticks[0]?.[0] || 0)) / 120));
+      drawChart(cv, main.ticks, [], ms);
+      return;
+    }
     if (!ms) {
       const first = data.events.length ? new Date(data.events.at(-1).at).getTime() : Date.now();
       ms = Math.max(15e3, Math.ceil((Date.now() - first) / 100));
     }
-    drawActivity(document.getElementById('h-chart'), data.events, ms, lam(data.fees));
+    drawActivity(cv, data.events, ms, lam(data.fees));
   }
 
   function countdown() {
@@ -50,7 +68,8 @@ function startHome(mount) {
   }
 
   async function load() {
-    try { data = await api('/api/overview'); } catch { return; }
+    try { [data, main] = await Promise.all([api('/api/overview'), api('/api/main').catch(() => null)]); } catch { return; }
+    if (main && main.sol_usd) SOL_USD = main.sol_usd;
     const d = data;
     document.getElementById('h-fees').innerHTML = bigNum(lam(d.fees)) + '<small>SOL</small>';
     document.getElementById('h-fees-sub').textContent = `${d.coins} coin${d.coins === 1 ? '' : 's'} live · 50% beat · 50% airdrop`;
