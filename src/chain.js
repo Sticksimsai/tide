@@ -228,7 +228,7 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   const userPk = new PublicKey(user);
   const coinPk = new PublicKey(coinWallet);
   const mint = Keypair.generate();
-  let ixs;
+  let ixs, prepIxs = [], skipBuySim = !!buyAfterSwap;
   if (quoteMint && quoteMint !== SOL) {
     // Paired coin: the curve is quoted in the pair token; the first buy is paid in it.
     const q = await online.resolveQuoteMint(new PublicKey(quoteMint));
@@ -239,6 +239,16 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
     if (devBuyQuote && BigInt(devBuyQuote) > 0n) {
       const T22 = spl.TOKEN_2022_PROGRAM_ID;
       ixs.push(spl.createAssociatedTokenAccountIdempotentInstruction(userPk, spl.getAssociatedTokenAddressSync(mint.publicKey, userPk, true, T22), userPk, mint.publicKey, T22));
+      // A token-quoted buy pays a buyback slice into pump's recipient's account for this pair token,
+      // which may not exist yet (that was the 6010). Create it, and the buyer's, in the small tx
+      // that goes first, since the launch tx itself has no room left.
+      const BUYBACK = new PublicKey('5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD');
+      const qtp = q.quoteTokenProgram;
+      const bbAta = spl.getAssociatedTokenAddressSync(q.mint, BUYBACK, true, qtp);
+      const userQ = spl.getAssociatedTokenAddressSync(q.mint, userPk, true, qtp);
+      const [bbInfo, uqInfo] = await conn.getMultipleAccountsInfo([bbAta, userQ]);
+      if (!bbInfo) { prepIxs.push(spl.createAssociatedTokenAccountIdempotentInstruction(userPk, bbAta, BUYBACK, q.mint, qtp)); skipBuySim = true; }
+      if (!uqInfo) prepIxs.push(spl.createAssociatedTokenAccountIdempotentInstruction(userPk, userQ, userPk, q.mint, qtp));
       ixs.push(await pump.PUMP_SDK.getBuyExactQuoteInV3InstructionRaw({
         user: userPk, mint: mint.publicKey, spendableQuoteIn: new BN(String(devBuyQuote)), minTokensOut: new BN(1),
         tokenProgram: T22, quoteMint: q.mint, quoteTokenProgram: q.quoteTokenProgram,
@@ -262,14 +272,14 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   a.sign([mint]);
   const f = new VersionedTransaction(new TransactionMessage({
     payerKey: userPk, recentBlockhash: blockhash,
-    instructions: [SystemProgram.transfer({ fromPubkey: userPk, toPubkey: coinPk, lamports: 20_000_000 })],
+    instructions: [...prepIxs, SystemProgram.transfer({ fromPubkey: userPk, toPubkey: coinPk, lamports: 20_000_000 })],
   }).compileToV0Message());
   const size = a.serialize().length;
   if (size > 1232) throw new Error('Name, ticker or links are too long to fit in one transaction');
   // Dry-run the launch on mainnet before the wallet ever opens. If the first buy is paid with
   // tokens the same approval swaps for first, they are not there yet: dry-run the create alone.
   let simTx = a;
-  if (buyAfterSwap) {
+  if (skipBuySim) {
     simTx = new VersionedTransaction(new TransactionMessage({ payerKey: userPk, recentBlockhash: blockhash, instructions: [ixs[0]] }).compileToV0Message());
     simTx.sign([mint]);
   }
@@ -283,8 +293,9 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
     }
     throw new Error('Launch check failed on-chain: ' + JSON.stringify(sim.value.err));
   }
-  console.log('[launch sim] ok,', sim.value.unitsConsumed, 'CU,', size, 'bytes');
-  return { mint: mint.publicKey.toBase58(), txs: [a, f].map((t) => Buffer.from(t.serialize()).toString('base64')) };
+  console.log('[launch sim] ok,', sim.value.unitsConsumed, 'CU,', size, 'bytes,', skipBuySim ? 'create only' : 'with buy', prepIxs.length ? `(+${prepIxs.length} setup)` : '');
+  // Setup tx first (accounts + coin wallet gas), then the launch.
+  return { mint: mint.publicKey.toBase58(), txs: [f, a].map((t) => Buffer.from(t.serialize()).toString('base64')) };
 }
 
 // Send the creator-signed launch transactions in order.
@@ -295,7 +306,19 @@ async function submitSigned(txsB64, expect) {
   for (const b of txsB64) {
     const tx = VersionedTransaction.deserialize(Buffer.from(b, 'base64'));
     if (tx.message.staticAccountKeys[0].toBase58() !== expect.user) throw new Error('Signed by a different wallet');
-    const sig = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
+    // Check against 'confirmed' state: a launch after a swap needs the swap's token account, which
+    // 'finalized' (the default) won't show for ~15s. Retry briefly in case the RPC node lags.
+    let sig, last;
+    for (let i = 0; i < 8 && !sig; i++) {
+      try { sig = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3, preflightCommitment: 'confirmed' }); }
+      catch (e) {
+        last = e;
+        const lagging = sigs.length > 0 && /6010|0x177a|AccountTypeNotSupported|AccountNotFound|insufficient/i.test(String(e.message));
+        if (!lagging) throw e;
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+    }
+    if (!sig) throw new Error(`Your swap went through (${sigs[0]}), but the launch couldn't use it yet. Press Launch again: you now hold the pair token, so no swap is needed. ${String(last && last.message).slice(0, 120)}`);
     const bh = await conn.getLatestBlockhash();
     const res = await conn.confirmTransaction({ signature: sig, ...bh }, 'confirmed');
     if (res.value.err) throw new Error(`Launch transaction failed: ${sig}`);
