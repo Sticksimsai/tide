@@ -339,7 +339,9 @@ async function lockFees(mint, kp, quote) {
   const base = [];
   // A paired coin's split pays pending fees out through each shareholder's pair-token account,
   // so the coin wallet needs one before the split can be set (InvalidAccountData otherwise).
-  const pre = paired ? [spl.createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, spl.getAssociatedTokenAddressSync(qm, kp.publicKey, true, qp), kp.publicKey, qm, qp)] : [];
+  // It also pays out through the creator vaults' pair-token accounts, so open those too.
+  const ata = (owner) => spl.createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, spl.getAssociatedTokenAddressSync(qm, owner, true, qp), owner, qm, qp);
+  const pre = paired ? [ata(kp.publicKey), ata(pump.creatorVaultPda(shared)), ata(pump.creatorVaultPda(kp.publicKey))] : [];
   if (!exists) base.push(await pump.PUMP_SDK.createFeeSharingConfig({ creator: kp.publicKey, mint: mintPk, pool: null }));
   base.push(paired
     ? await pump.PUMP_SDK.updateFeeSharesV2({ ...shares, quoteMint: qm, quoteTokenProgram: qp })
