@@ -271,6 +271,7 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   if (sim.value.err) {
     const logs = (sim.value.logs || []).slice(-8).join(' | ');
     console.error('[launch sim]', JSON.stringify(sim.value.err), logs);
+    if (/Account is frozen/i.test(logs)) throw new Error('Your pair-token account is frozen by its issuer, so it cannot pay the first buy. Pick None for the first buy.');
     if (/insufficient|InsufficientFunds|InvalidAccountForFee|AccountNotFound|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) {
       throw new Error(quoteMint && quoteMint !== SOL && devBuyQuote ? 'Not enough SOL, or not enough of the pair token for your first buy' : 'Not enough SOL in your wallet for this launch');
     }

@@ -143,6 +143,7 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
     try {
       // pump.fun no longer takes anonymous uploads, so metadata goes to Arweave (permanent, decentralised).
       ({ uri, imageUrl } = await chain.uploadArweave({ image, signerSecret: await uploaderSecret(), meta: { ...cleanMeta(md), showName: true, createdOn: cfg.PUBLIC_URL || `https://${req.get('host')}` } }));
+      console.log('[prepare] metadata on Arweave', uri);
     } catch (e) {
       // Arweave unavailable: host the image and metadata on Tide instead.
       console.warn('[prepare] Arweave upload failed, self-hosting metadata:', e.message);
