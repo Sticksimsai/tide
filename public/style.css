@@ -222,3 +222,17 @@ table.rules td:first-child { color: var(--dim); width: 220px; }
 .tidelogo rect { transform-box: fill-box; transform-origin: 50% 100%; animation: tidewave 1.6s ease-in-out infinite; }
 @keyframes tidewave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.6); } }
 @media (prefers-reduced-motion: reduce) { .tidelogo rect { animation: none; } }
+
+/* pair-token picker */
+.picker { border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-2); padding: 10px; }
+.pick-sel { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px; font-size: 13px; }
+.pick-sel.on b { font-size: 14px; }
+.picker input[type=text] { background: var(--bg); margin-bottom: 10px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 196px; overflow-y: auto; }
+.tok { display: flex; align-items: center; gap: 7px; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 7px; color: var(--fg); cursor: pointer; font: 12px var(--sans); text-align: left; min-width: 0; }
+.tok b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok:hover { border-color: var(--dimmer); }
+.tok.on { border-color: var(--pair); background: rgba(76, 141, 255, 0.08); }
+.tok img, .pick-sel img { border-radius: 50%; flex: none; background: var(--line-2); }
+.tok .ph, .pick-sel .ph { width: 28px; height: 28px; border-radius: 50%; background: var(--line-2); display: grid; place-items: center; font: 12px var(--mono); color: var(--dim); flex: none; }
+.tok .vf { font-style: normal; color: var(--pair); font-size: 10px; margin-left: auto; }

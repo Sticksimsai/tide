@@ -31,13 +31,13 @@
         <div><label for="tg">Telegram</label><input type="text" id="tg" placeholder="t.me/yourcoin" autocomplete="off"></div>
       </div>
 
-      <label for="pair">Pair token your holders receive</label>
-      <input type="text" id="pair" placeholder="Paste any token address with a swap route" autocomplete="off">
-      <div class="chips" id="pairchips">
-        <button type="button" data-m="So11111111111111111111111111111111111111112">SOL</button>
-        <button type="button" data-m="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
-        <button type="button" data-m="Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB">USDT</button>
+      <label for="tq">Pair token your holders receive</label>
+      <div class="picker">
+        <div class="pick-sel" id="picksel"><span class="dim">Pick a token below, or search by name, ticker or address</span></div>
+        <input type="text" id="tq" placeholder="Search tokens or paste an address" autocomplete="off">
+        <div class="pick-grid" id="pickgrid"><div class="dim mono" style="font-size:11px">Loading tokens…</div></div>
       </div>
+      <input type="hidden" id="pair">
 
       <label>First buy</label>
       <div class="seg" id="devbuy">
@@ -93,7 +93,32 @@ $('file').onchange = () => {
   r.readAsDataURL(f);
 };
 $('symbol').oninput = () => { $('symbol').value = $('symbol').value.replace(/[^a-z0-9]/gi, '').toUpperCase(); };
-document.querySelectorAll('#pairchips button').forEach((b) => (b.onclick = () => { $('pair').value = b.dataset.m; }));
+// ---- pair-token picker ----
+let popular = [];
+const tokIcon = (tk, size = 28) => tk.icon
+  ? `<img src="${esc(tk.icon)}" alt="" width="${size}" height="${size}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph',textContent:'${esc((tk.symbol || '?')[0])}'}))">`
+  : `<span class="ph">${esc((tk.symbol || '?')[0])}</span>`;
+function renderGrid(list) {
+  $('pickgrid').innerHTML = list.length ? list.map((tk, i) => `
+    <button type="button" class="tok ${$('pair').value === tk.mint ? 'on' : ''}" data-i="${i}" title="${esc(tk.name)} · ${esc(tk.mint)}">
+      ${tokIcon(tk)}<b>${esc(tk.symbol)}</b>${tk.verified ? '<i class="vf">✓</i>' : ''}
+    </button>`).join('') : '<div class="dim mono" style="font-size:11px">No tokens found</div>';
+  $('pickgrid').querySelectorAll('.tok').forEach((b) => (b.onclick = () => choose(list[Number(b.dataset.i)])));
+}
+function choose(tk) {
+  $('pair').value = tk.mint;
+  $('picksel').innerHTML = `${tokIcon(tk, 30)}<div><b>${esc(tk.symbol)}</b> <span class="dim">${esc(tk.name)}</span><div class="mono dim" style="font-size:11px">${esc(tk.mint)}</div></div><span class="pair mono" style="margin-left:auto;font-size:11px">holders get this</span>`;
+  $('picksel').classList.add('on');
+  $('pickgrid').querySelectorAll('.tok').forEach((b) => b.classList.toggle('on', b.title.endsWith(tk.mint)));
+}
+api('/api/tokens').then((l) => { popular = l; renderGrid(l); });
+let tqTimer;
+$('tq').oninput = () => {
+  clearTimeout(tqTimer);
+  const q = $('tq').value.trim();
+  if (!q) return renderGrid(popular);
+  tqTimer = setTimeout(async () => renderGrid(await api('/api/tokens?q=' + encodeURIComponent(q)).catch(() => [])), 250);
+};
 document.querySelectorAll('#devbuy button').forEach((b) => (b.onclick = () => {
   devBuy = Number(b.dataset.v);
   document.querySelectorAll('#devbuy button').forEach((x) => x.classList.toggle('on', x === b));

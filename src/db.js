@@ -53,6 +53,10 @@ async function init() {
     );
     create index if not exists events_project on events(project_id, id);
   `);
+  // Self-hosted coin images + metadata, used when pump.fun's IPFS upload is unavailable.
+  await pool.query(`create table if not exists media (
+      id text primary key, mime text not null, image text not null, meta text not null,
+      created_at timestamptz not null default now())`);
   // Columns added after the first deploy.
   for (const col of ['creator text', 'uri text']) {
     await pool.query(`alter table projects add column if not exists ${col}`);

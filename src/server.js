@@ -14,6 +14,49 @@ app.use(express.static(pub, { extensions: ['html'] }));
 // Browser build of web3.js, so the launch page can hand transactions to the wallet.
 app.get('/vendor/web3.js', (_req, res) => res.sendFile(require.resolve('@solana/web3.js/lib/index.iife.min.js')));
 app.get('/use', (_req, res) => res.redirect(301, '/launch'));
+app.get('/m/:file', async (req, res) => {
+  const [, id, ext] = /^([\w-]+)\.(json|png|jpg|gif|webp)$/.exec(req.params.file) || [];
+  if (!id) return res.status(404).end();
+  const [r] = await db.q('select mime, image, meta from media where id=$1', [id]);
+  if (!r) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=31536000, immutable').set('Access-Control-Allow-Origin', '*');
+  if (ext === 'json') return res.type('application/json').send(r.meta);
+  res.type(r.mime).send(Buffer.from(r.image, 'base64'));
+});
+
+// Pair-token picker: popular tokens with icons, and search, from Jupiter's token list.
+const tokCache = new Map();
+async function jupTokens(path) {
+  const hit = tokCache.get(path);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
+  const headers = cfg.JUP_API_KEY ? { 'x-api-key': cfg.JUP_API_KEY } : {};
+  const base = cfg.JUP_API_KEY ? 'https://api.jup.ag' : 'https://lite-api.jup.ag';
+  const r = await fetch(base + path, { headers });
+  if (!r.ok) throw new Error('token list ' + r.status);
+  const data = (await r.json()).map((x) => ({
+    mint: x.id, symbol: x.symbol, name: x.name, icon: x.icon || null, decimals: x.decimals,
+    verified: !!x.isVerified, mcap: x.mcap || null, price: x.usdPrice || null,
+  }));
+  tokCache.set(path, { at: Date.now(), data });
+  return data;
+}
+const PINNED = ['So11111111111111111111111111111111111111112', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'];
+app.get('/api/tokens', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 64);
+    if (q) return res.json((await jupTokens('/tokens/v2/search?query=' + encodeURIComponent(q))).slice(0, 20));
+    const [pinned, top] = await Promise.all([
+      jupTokens('/tokens/v2/search?query=' + PINNED.join(',')),
+      jupTokens('/tokens/v2/toptraded/24h?limit=40'),
+    ]);
+    const seen = new Set();
+    const list = [...PINNED.map((m) => pinned.find((x) => x.mint === m)).filter(Boolean), ...top.filter((x) => x.verified)]
+      .filter((x) => !seen.has(x.mint) && seen.add(x.mint));
+    res.json(list.slice(0, 24));
+  } catch (e) {
+    res.json(PINNED.map((m, i) => ({ mint: m, symbol: ['SOL', 'USDC', 'USDT'][i], name: ['Solana', 'USD Coin', 'Tether'][i], icon: null, verified: true })));
+  }
+});
 
 const isKey = (s) => { try { return new PublicKey(s).toBase58() === s; } catch { return false; } };
 const PUBLIC_COLS = `id, mint, pair_mint, pair_decimals, wallet, name, symbol, image, status, created_at, live_at,
@@ -70,12 +113,22 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
     }
     vault.newWallet(); // fails fast if MASTER_KEY is not set
-    const uri = await chain.uploadMetadata({
-      image, mime: m[1], name, symbol, description: clean(b.description, 1000),
-      twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website),
-    });
-    let imageUrl = null;
-    if (!cfg.DRY_RUN) { try { imageUrl = (await (await fetch(uri)).json()).image || null; } catch {} }
+    const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website) };
+    let uri, imageUrl = null;
+    try {
+      uri = await chain.uploadMetadata({ image, mime: m[1], ...md });
+      if (!cfg.DRY_RUN) { try { imageUrl = (await (await fetch(uri)).json()).image || null; } catch {} }
+    } catch (e) {
+      // pump.fun's upload is unavailable: host the image and metadata on Tide instead.
+      console.warn('[prepare] pump.fun upload failed, self-hosting metadata:', e.message);
+      const base = cfg.PUBLIC_URL || `https://${req.get('host')}`;
+      const id = require('crypto').randomBytes(9).toString('base64url');
+      imageUrl = `${base}/m/${id}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`;
+      uri = `${base}/m/${id}.json`;
+      const meta = { ...md, image: imageUrl, showName: true, createdOn: base };
+      for (const k of ['twitter', 'telegram', 'website']) if (!meta[k]) delete meta[k];
+      await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
+    }
     const w = vault.newWallet();
     const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9) });
     await db.q(

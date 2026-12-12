@@ -34,7 +34,10 @@ module.exports = {
   async checkLock(mint) {
     return locked.has(mint) ? { ok: true, holders: [] } : { ok: false, reason: 'Waiting for the fee lock' };
   },
-  async uploadMetadata({ name }) { return 'https://ipfs.io/ipfs/sim-' + name.replace(/\W/g, ''); },
+  async uploadMetadata({ name }) {
+    if (process.env.SIM_IPFS_FAIL === '1') throw new Error('Image upload failed (404)');
+    return 'https://ipfs.io/ipfs/sim-' + name.replace(/\W/g, '');
+  },
   async buildLaunch() {
     const mint = Keypair.generate().publicKey.toBase58();
     return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
