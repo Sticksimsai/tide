@@ -3,16 +3,16 @@
 Fees come in, half goes back out. Like a tide. A coin locks 100% of its creator fees to its own Tide wallet. Each claim is split:
 
 - **50% to the beat.** It makes a market on the coin. **Support** buys when the price is 4% under its moving average. **Trim** sells 20% of held tokens when the price is 8% over it, which refills the bucket. **Pulse** makes a small buy every minute on a quiet chart. The beat never buys and sells back to back to fake volume.
-- **50% to the pair.** The creator picks a pair token (SOL, USDC, anything with a Jupiter route). Every 15 minutes this half buys that token and sends it to holders in proportion to their balances.
+- **50% to the pair.** The creator picks a pair token (SOL, USDC, anything with a Jupiter route). On one shared clock (:00, :15, :30 and :45) this half buys that token for every coin at once and airdrops it to holders in proportion to their balances. A pot below `MIN_DRIP_LAMPORTS` (0.05 SOL) rolls over to the next drop.
 
 Every trade, drip and fee claim is stored and shown on the coin's page with its transaction.
 
 ## Pages
 
-- `/`: live dashboard for the featured coin (`FEATURED_MINT`, or the coin with the most fees). It shows big stats, a candle chart with ▲ support, • pulse, ▼ trim and ◆ drip markers, beat volume bars, a trade tape and a next-drip countdown.
+- `/`: platform dashboard for every coin. It shows creator fees in, volume by Tide, SOL airdropped, the airdrop pot building up for the next drop and a shared countdown, plus an activity chart and an all-coin trade tape.
 - `/coins`: grid of every live coin with a mini candle chart, plus search and sort.
 - `/coin/<mint>`: the same dashboard for one coin.
-- `/use`: add a coin. `/how`: explainer.
+- `/launch`: launch a coin. `/how`: explainer.
 
 Price candles come from the beat's own price checks, so a chart fills in from the moment a coin goes live. They're kept in memory and start fresh after a restart.
 

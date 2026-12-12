@@ -129,14 +129,45 @@ app.get('/api/coin/:mint', async (req, res) => {
   const events = await db.q('select kind, lamports::text, tokens::text, price, sig, note, at from events where project_id=$1 order by id desc limit 300', [p.id]);
   const [v] = await db.q("select coalesce(sum(lamports),0)::text as v from events where project_id=$1 and kind in ('support','trim','pulse')", [p.id]);
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
-  const last = p.last_drip_at ? new Date(p.last_drip_at).getTime() : null;
   res.json({
     ...p, events, ticks: engine.getTicks(p.id),
     beat_volume: v.v,
     holders_paid: holdersPaid(allDrips.map((d) => ({ ...d, kind: 'drip' }))),
-    next_drip_at: last ? last + cfg.DRIP_EVERY_MS : null,
+    next_drip_at: engine.nextDropAt(),
+    min_drip: cfg.MIN_DRIP_LAMPORTS,
+    airdropped_sol: await airdroppedSol(p.id),
     drip_every: cfg.DRIP_EVERY_MS,
     split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS },
+  });
+});
+
+// SOL value of everything sent to holders: SOL spent buying pair tokens, plus SOL airdropped directly.
+async function airdroppedSol(projectId) {
+  const where = projectId ? 'and project_id=$1' : '';
+  const [r] = await db.q(
+    `select coalesce(sum(lamports),0)::text as v from events where (kind='pair_buy' or (kind='drip' and lamports is not null)) ${where}`,
+    projectId ? [projectId] : [],
+  );
+  return r.v;
+}
+
+// Platform totals across every coin, for the home dashboard.
+app.get('/api/overview', async (_req, res) => {
+  const [t] = await db.q(`select count(*)::int as coins, coalesce(sum(fees_in),0)::text as fees,
+    coalesce(sum(pair_bucket),0)::text as pot, coalesce(sum(beat_bucket),0)::text as beat_ready,
+    count(*) filter (where pair_bucket >= $1)::int as dropping
+    from projects where status='live'`, [String(cfg.MIN_DRIP_LAMPORTS)]);
+  const [v] = await db.q("select coalesce(sum(lamports),0)::text as v, count(*)::int as n from events where kind in ('support','trim','pulse')");
+  const drips = await db.q("select note from events where kind='drip'");
+  const events = await db.q(
+    `select e.kind, e.lamports::text, e.tokens::text, e.price, e.sig, e.note, e.at, p.mint, p.symbol, p.pair_mint
+     from events e join projects p on p.id=e.project_id order by e.id desc limit 400`,
+  );
+  res.json({
+    ...t, beat_volume: v.v, beat_trades: v.n, airdropped_sol: await airdroppedSol(null),
+    holders_paid: holdersPaid(drips.map((d) => ({ ...d, kind: 'drip' }))), airdrops: drips.length,
+    next_drip_at: engine.nextDropAt(), drip_every: cfg.DRIP_EVERY_MS, min_drip: cfg.MIN_DRIP_LAMPORTS,
+    split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, events,
   });
 });
 

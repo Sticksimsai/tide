@@ -18,6 +18,11 @@ function pushTick(id, price) {
   ticks.set(id, a);
 }
 const getTicks = (id) => ticks.get(id) || [];
+
+// Airdrops run on one shared clock for every coin: :00, :15, :30, :45 (DRIP_EVERY_MS).
+const slotStart = (now = Date.now()) => Math.floor(now / cfg.DRIP_EVERY_MS) * cfg.DRIP_EVERY_MS;
+const nextDropAt = (now = Date.now()) => slotStart(now) + cfg.DRIP_EVERY_MS;
+const doneSlot = new Map(); // project id -> slot already handled (dripped or rolled over)
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const B = (v) => BigInt(v ?? 0);
 const s = (l) => (Number(l) / 1e9).toFixed(4);
@@ -149,12 +154,15 @@ async function beatTick() {
 // 4. Pair drips: buy the creator's chosen pair token with the pair bucket and
 //    send it to holders pro-rata. Holders below MIN_HOLDING_PCT of supply are skipped.
 async function dripTick() {
-  const rows = await db.q(
-    "select * from projects where status='live' and pair_bucket >= $1 and (last_drip_at is null or last_drip_at < now() - ($2 || ' milliseconds')::interval)",
-    [String(cfg.MIN_DRIP_LAMPORTS), String(cfg.DRIP_EVERY_MS)],
-  );
+  const slot = slotStart();
+  const rows = await db.q("select * from projects where status='live'");
   for (const p of rows) {
+    if (doneSlot.get(p.id) === slot) continue;
+    if (p.last_drip_at && new Date(p.last_drip_at).getTime() >= slot) { doneSlot.set(p.id, slot); continue; }
+    // Too little in the pot to be worth the fees: it rolls over to the next airdrop.
+    if (B(p.pair_bucket) < B(cfg.MIN_DRIP_LAMPORTS)) { doneSlot.set(p.id, slot); continue; }
     await withProject(p, async () => {
+      doneSlot.set(p.id, slot); // marked only once the airdrop really starts; a busy coin is retried next tick
       const kp = vault.open(p.wallet_sealed);
       const coin = await chain.mintInfo(p.mint);
       const pair = await chain.mintInfo(p.pair_mint);
@@ -211,8 +219,8 @@ function start() {
   every(cfg.LOCK_CHECK_EVERY_MS, lockTick);
   every(cfg.CLAIM_EVERY_MS, claimTick);
   every(cfg.BEAT_TICK_MS, beatTick);
-  every(Math.min(cfg.DRIP_EVERY_MS, 60_000), dripTick);
+  every(Math.min(Math.floor(cfg.DRIP_EVERY_MS / 4), 20_000), dripTick);
   log(`engine started${cfg.DRY_RUN ? ' (DRY_RUN, simulated chain)' : ''}`);
 }
 
-module.exports = { start, chain, getTicks, event, lockTick, claimTick, beatTick, dripTick };
+module.exports = { start, chain, getTicks, event, nextDropAt, lockTick, claimTick, beatTick, dripTick };

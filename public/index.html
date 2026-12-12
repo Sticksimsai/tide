@@ -2,20 +2,15 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tide · fees in, holders paid</title>
+<meta name="description" content="Launch on pump.fun with creator fees split 50/50: half makes a market on your coin, half is airdropped to holders every 15 minutes.">
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.svg">
 </head><body>
 <main id="mount" style="flex:1;display:flex;flex-direction:column"></main>
 <script src="/common.js"></script>
-<script src="/dash.js"></script>
+<script src="/home.js"></script>
 <script>
 chrome('home', { legend: true });
-api('/api/featured').then(({ mint }) => {
-  const m = document.getElementById('mount');
-  if (mint) return startDashboard(mint, m);
-  m.innerHTML = `<div class="page narrow"><h1>Fees come in. Half goes back out.</h1>
-    <p class="lede">Half your pump.fun creator fees make a market on your coin. The other half buys a token you pick and drips it to your holders.</p>
-    <a class="btn" href="/launch" style="display:inline-block">Launch a coin</a></div>`;
-});
+startHome(document.getElementById('mount'));
 </script>
 </body></html>

@@ -41,11 +41,15 @@ function chrome(active, { legend = false } = {}) {
   if (legend) {
     const f = document.createElement('footer');
     f.className = 'legend';
-    f.innerHTML = `
+    f.innerHTML = (active === 'home' ? `
+      <span><span class="sw" style="background:var(--fg);height:2px;vertical-align:3px"></span>Creator fees in</span>
+      <span><span class="sw" style="background:var(--fg)"></span>Volume by Tide</span>
+      <span class="pair"><span class="sw" style="background:var(--pair)"></span>Airdropped</span>
+      <span class="pair">◆ Airdrop</span>` : `
       <span><span class="sw" style="background:var(--fg)"></span>Beat volume</span>
       <span>▲ Support</span><span>• Pulse</span><span>▼ Trim</span>
-      <span class="pair">◆ Pair drip</span>
-      <span class="r"><span id="mmwallet"></span><span class="dim">50% beat · 50% pair</span></span>`;
+      <span class="pair">◆ Airdrop</span>`) + `
+      <span class="r"><span id="mmwallet"></span><span class="dim">50% beat · 50% airdrop · every 15 min</span></span>`;
     document.body.append(f);
   }
   api('/api/stats').then((s) => {
@@ -204,4 +208,79 @@ function drawMini(canvas, ticks) {
     const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
     ctx.fillRect(x - 1, top, 2.2, Math.max(1, bot - top));
   });
+}
+
+// Home chart: all coins together. Line = creator fees collected (running total),
+// white bars = volume traded by the beat, blue bars + ◆ = SOL airdropped to holders.
+function drawActivity(canvas, events, ms, totalFees) {
+  const { ctx, w, h } = hidpi(canvas);
+  ctx.clearRect(0, 0, w, h);
+  const ev = events.map((e) => ({ ...e, t: new Date(e.at).getTime() })).sort((a, b) => a.t - b.t);
+  if (!ev.length) {
+    ctx.fillStyle = COL.dim; ctx.font = '12px Geist Mono, monospace';
+    ctx.fillText('Waiting for the first launch…', 16, h / 2);
+    return;
+  }
+  const rightPad = 84, axisH = 18, topPad = 24;
+  const end = Math.floor(Date.now() / ms) * ms;
+  const startAll = Math.floor(ev[0].t / ms) * ms;
+  const slotMin = 9, maxN = Math.floor((w - rightPad) / slotMin);
+  const n = Math.max(12, Math.min(maxN, Math.floor((end - startAll) / ms) + 1));
+  const slot = (w - rightPad) / n;
+  const start = end - (n - 1) * ms;
+  const vol = new Array(n).fill(0), drop = new Array(n).fill(0), fees = new Array(n).fill(0), marks = new Array(n).fill(0);
+  let before = 0;
+  for (const e of ev) {
+    const i = Math.floor((e.t - start) / ms);
+    const l = lam(e.lamports);
+    if (i < 0) { if (e.kind === 'fees') before += l; continue; }
+    if (i >= n) continue;
+    if (['support', 'trim', 'pulse'].includes(e.kind)) vol[i] += l;
+    if (e.kind === 'pair_buy' || (e.kind === 'drip' && e.pair_mint === SOL_MINT)) drop[i] += l;
+    if (e.kind === 'drip') marks[i]++;
+    if (e.kind === 'fees') fees[i] += l;
+  }
+  // Running total, anchored so the line ends at the true all-time total.
+  const inWindow = fees.reduce((a, b) => a + b, 0);
+  let run = Math.max(0, (totalFees ?? before + inWindow) - inWindow);
+  const cum = fees.map((f) => (run += f));
+  const lineH = (h - axisH - topPad) * 0.62, barTop = topPad + lineH + 28, barH = h - axisH - barTop - 4;
+  let hi = Math.max(...cum), lo = Math.min(...cum);
+  if (hi === lo) { hi = hi * 1.02 + 1e-6; lo = lo * 0.98; }
+  const pad = (hi - lo) * 0.1; hi += pad; lo = Math.max(0, lo - pad);
+  const y = (v) => topPad + (1 - (v - lo) / (hi - lo)) * lineH;
+  const x = (i) => i * slot + slot / 2;
+
+  // grid
+  ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) { const gy = topPad + (lineH * k) / 3; ctx.beginPath(); ctx.moveTo(0, gy + 0.5); ctx.lineTo(w - rightPad, gy + 0.5); ctx.stroke(); }
+
+  // fees line (stepped)
+  ctx.strokeStyle = COL.fg; ctx.lineWidth = 1.6; ctx.beginPath();
+  cum.forEach((v, i) => { const px = i * slot, py = y(v); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); ctx.lineTo(px + slot, py); });
+  ctx.stroke();
+  // up-ticks where fees landed
+  ctx.fillStyle = COL.up;
+  fees.forEach((f, i) => { if (f > 0) ctx.fillRect(x(i) - 1, y(cum[i]) - 5, 2, 4); });
+
+  // bars
+  const vMax = Math.max(...vol, ...drop, 1e-9);
+  const bw = Math.max(2, Math.floor(slot * 0.36));
+  vol.forEach((v, i) => { if (!v) return; const bh = Math.max(2, (v / vMax) * barH); ctx.fillStyle = '#e6e7e9'; ctx.fillRect(x(i) - bw - 0.5, barTop + barH - bh, bw, bh); });
+  drop.forEach((v, i) => { if (!v) return; const bh = Math.max(2, (v / vMax) * barH); ctx.fillStyle = COL.pair; ctx.fillRect(x(i) + 0.5, barTop + barH - bh, bw, bh); });
+  ctx.fillStyle = COL.pair; ctx.font = '10px Geist Mono, monospace'; ctx.textAlign = 'center';
+  marks.forEach((m, i) => { if (m) ctx.fillText('◆', x(i), barTop - 6); });
+
+  // axis
+  ctx.fillStyle = COL.dim; ctx.font = '10px Geist Mono, monospace';
+  const every = Math.max(1, Math.round(110 / slot));
+  for (let i = 0; i < n; i++) {
+    if (i % every || x(i) < 30) continue;
+    const d = new Date(start + i * ms), p2 = (v) => String(v).padStart(2, '0');
+    ctx.fillText(ms >= 3600_000 ? `${d.getDate()}/${d.getMonth() + 1} ${p2(d.getHours())}:00` : `${p2(d.getHours())}:${p2(d.getMinutes())}${ms < 60_000 ? ':' + p2(d.getSeconds()) : ''}`, x(i), h - 4);
+  }
+  // labels
+  ctx.textAlign = 'left'; ctx.fillStyle = COL.fg; ctx.font = '11px Geist Mono, monospace';
+  ctx.fillText(fmt(cum[n - 1], 3) + ' SOL', w - rightPad + 8, y(cum[n - 1]) + 4);
+  ctx.fillStyle = COL.dim; ctx.fillText('fees in', w - rightPad + 8, y(cum[n - 1]) + 17);
 }
