@@ -10,7 +10,10 @@ const { chain } = engine;
 const app = express();
 
 const pub = path.join(__dirname, '..', 'public');
-app.use(express.static(pub, { extensions: ['html'] }));
+// Pages, scripts and styles change with every deploy: make browsers always check for the latest.
+app.use(express.static(pub, { extensions: ['html'], setHeaders: (res, file) => {
+  if (/\.(html|js|css)$/.test(file)) res.set('Cache-Control', 'no-cache, must-revalidate');
+} }));
 // Browser build of web3.js, so the launch page can hand transactions to the wallet.
 app.get('/vendor/web3.js', (_req, res) => res.sendFile(require.resolve('@solana/web3.js/lib/index.iife.min.js')));
 app.get('/use', (_req, res) => res.redirect(301, '/launch'));
@@ -369,7 +372,7 @@ app.get('/api/stats', async (_req, res) => {
   res.json({ ...s, ...d, ...b, split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, dryRun: cfg.DRY_RUN, site: cfg.SITE_NAME, main: cfg.MAIN_CA_PUBLIC ? cfg.MAIN_MINT : null });
 });
 
-app.get('/coin/:mint', (_req, res) => res.sendFile(path.join(pub, 'coin.html')));
+app.get('/coin/:mint', (_req, res) => res.set('Cache-Control', 'no-cache, must-revalidate').sendFile(path.join(pub, 'coin.html')));
 
 (async () => {
   if (cfg.BEAT_BPS + cfg.PAIR_BPS !== 10000) throw new Error('BEAT_BPS + PAIR_BPS must equal 10000');

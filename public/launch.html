@@ -145,7 +145,7 @@ function showCost() {
 }
 showCost();
 
-const STEPS = ['Uploading image and details', 'Approve in your wallet', 'Launching on pump.fun', 'Locking creator fees to Tide'];
+const STEPS = ['Publishing image and details (up to a minute)', 'Approve in your wallet', 'Launching on pump.fun', 'Locking creator fees to Tide'];
 function step(i, err) {
   $('progress').hidden = false;
   $('steps').innerHTML = STEPS.map((s, j) => `<div class="${j < i ? 'done' : j === i ? (err ? 'bad' : 'now') : ''}">${j < i ? '✓' : j === i ? (err ? '✕' : '●') : '○'} ${s}</div>`).join('') + (err ? `<div class="err">${esc(err)}</div>` : '');

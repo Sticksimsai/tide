@@ -395,7 +395,23 @@ async function uploadArweave({ image, signerSecret, meta }) {
   const a = await turbo.upload({ data: img, dataItemOpts: tag('image/webp') });
   const imageUrl = 'https://arweave.net/' + a.id;
   const b = await turbo.upload({ data: json(imageUrl), dataItemOpts: tag('application/json') });
-  return { uri: 'https://arweave.net/' + b.id, imageUrl };
+  const uri = 'https://arweave.net/' + b.id;
+  // arweave.net can take a little while to serve a fresh upload. pump.fun reads the details the moment
+  // the coin is created and marks it "Offchain" if they 404, so wait until both resolve there.
+  const ready = await waitServed([imageUrl, uri], 75_000);
+  console.log('[arweave]', ready ? 'served' : 'still not served after 75s', uri);
+  return { uri, imageUrl };
+}
+async function waitServed(urls, maxMs) {
+  const end = Date.now() + maxMs;
+  const left = new Set(urls);
+  while (left.size && Date.now() < end) {
+    for (const u of [...left]) {
+      try { const r = await fetch(u, { method: 'GET', headers: { range: 'bytes=0-0' } }); if (r.ok || r.status === 206) left.delete(u); } catch (_) {}
+    }
+    if (left.size) await new Promise((r) => setTimeout(r, 2500));
+  }
+  return left.size === 0;
 }
 module.exports.uploadArweave = uploadArweave;
 module.exports.shrinkImage = shrinkImage;
