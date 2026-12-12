@@ -95,7 +95,9 @@ function startDashboard(mint, mount) {
     const dripped = Number(c.pair_dripped) / 10 ** (isSol ? 9 : c.pair_decimals);
     const beats = c.events.filter((e) => ['support', 'trim', 'pulse'].includes(e.kind)).length;
     document.getElementById('d-fees').innerHTML = bigNum(lam(c.fees_in)) + '<small>SOL</small>';
-    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}${c.paired ? ' · paired with ' + pairName(c) : ''}`;
+    const fp = c.fees_pending;
+    const pendTxt = fp ? ` · ${fmt(lam(fp.pending_sol), 4)} SOL waiting in pump.fun${fp.minimum_sol ? ` (collects at ${fmt(lam(fp.minimum_sol), 4)})` : ''}` : '';
+    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}${c.paired ? ' · paired with ' + pairName(c) : ''}${pendTxt}`;
     document.getElementById('d-vol').innerHTML = bigNum(lam(c.beat_volume), 3) + '<small>SOL</small>';
     document.getElementById('d-vol-sub').textContent = `${beats} beat trades · ${fmt(lam(c.beat_bucket_sol ?? c.beat_bucket), 3)} SOL ready`;
     document.getElementById('d-drip').innerHTML = `<span class="pair">${bigNum(dripped, 3).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>${esc(pairName(c))}</small>`;

@@ -48,6 +48,7 @@ module.exports = {
     const mint = Keypair.generate().publicKey.toBase58();
     return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
   },
+  async pendingFees() { return { pending: BigInt(Math.floor(Math.random() * 20_000_000)), minimum: 1_000_000n, unit: 'sol' }; },
   async supportedQuotes() { return [{ mint: SOL, source: 'sol' }, { mint: USDC, source: 'global' }]; },
   async resolveQuote(mint) {
     if (mint !== USDC && !mint.startsWith('Xs')) throw new Error('not a quote mint');

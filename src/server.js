@@ -240,6 +240,22 @@ async function coinMeta(p) {
   metaCache.set(p.uri, { at: Date.now(), m: pick });
   return pick;
 }
+// Fees waiting inside pump.fun (not yet collected), converted to SOL value. Cached 30s.
+const pendCache = new Map();
+async function pending(p) {
+  if (p.status !== 'live') return null;
+  const hit = pendCache.get(p.id);
+  if (hit && Date.now() - hit.at < 30_000) return hit.v;
+  let v = null;
+  try {
+    const paired = p.quote_mint && p.quote_mint !== chain.SOL;
+    const r = await chain.pendingFees(p.mint, paired ? { mint: p.quote_mint } : null);
+    const lpu = paired ? await chain.lamportsPerUnit(p.quote_mint, p.quote_decimals) : 1;
+    v = { pending_sol: String(Math.floor(Number(r.pending) * lpu)), minimum_sol: r.minimum != null ? String(r.minimum) : null };
+  } catch {}
+  pendCache.set(p.id, { at: Date.now(), v });
+  return v;
+}
 // Name and icon of a coin's pair token.
 async function tokenInfo(mint) {
   try { const l = await jupTokens('/tokens/v2/search?query=' + mint); const t = l.find((x) => x.mint === mint); if (t) return t; } catch {}
@@ -280,7 +296,7 @@ app.get('/api/coin/:mint', async (req, res) => {
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
   res.json({
     ...p, ...(await solView(p)), events, ticks: await engine.getTicks(p.id),
-    meta: await coinMeta(p), pair_token: await tokenInfo(p.pair_mint), sol_usd: await getSolUsd(),
+    meta: await coinMeta(p), pair_token: await tokenInfo(p.pair_mint), sol_usd: await getSolUsd(), fees_pending: await pending(p),
     beat_volume: v.v,
     holders_paid: holdersPaid(allDrips.map((d) => ({ ...d, kind: 'drip' }))),
     next_drip_at: engine.nextDropAt(),

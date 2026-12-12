@@ -441,3 +441,16 @@ module.exports.curveState = curveState;
 module.exports.swapQuote = swapQuote;
 module.exports.lamportsPerUnit = lamportsPerUnit;
 module.exports.tokenBal = tokenBal;
+
+// Creator fees still sitting in pump.fun for a coin, and pump's payout minimum (SOL coins).
+async function pendingFees(mint, quote) {
+  const mintPk = new PublicKey(mint);
+  if (quote && quote.mint !== SOL) {
+    const v = await online.getCreatorVaultQuoteBalances(pump.feeSharingConfigPda(mintPk), [new PublicKey(quote.mint)]);
+    const here = v.find((x) => x.mint.toBase58() === quote.mint);
+    return { pending: here ? BigInt(here.total.toString()) : 0n, minimum: null, unit: 'quote' };
+  }
+  const m = await online.getMinimumDistributableFee(mintPk);
+  return { pending: BigInt(m.distributableFees.toString()), minimum: BigInt(m.minimumRequired.toString()), unit: 'sol' };
+}
+module.exports.pendingFees = pendingFees;
