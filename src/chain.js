@@ -337,6 +337,9 @@ async function lockFees(mint, kp, quote) {
   const qp = paired ? new PublicKey(quote.program) : spl.TOKEN_PROGRAM_ID;
   const shares = { authority: kp.publicKey, mint: mintPk, currentShareholders: [kp.publicKey], newShareholders: [{ address: kp.publicKey, shareBps: 10000 }], bondingCurveComplete: false };
   const base = [];
+  // A paired coin's split pays pending fees out through each shareholder's pair-token account,
+  // so the coin wallet needs one before the split can be set (InvalidAccountData otherwise).
+  const pre = paired ? [spl.createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, spl.getAssociatedTokenAddressSync(qm, kp.publicKey, true, qp), kp.publicKey, qm, qp)] : [];
   if (!exists) base.push(await pump.PUMP_SDK.createFeeSharingConfig({ creator: kp.publicKey, mint: mintPk, pool: null }));
   base.push(paired
     ? await pump.PUMP_SDK.updateFeeSharesV2({ ...shares, quoteMint: qm, quoteTokenProgram: qp })
@@ -345,10 +348,10 @@ async function lockFees(mint, kp, quote) {
   // The first buy can leave creator fees on the curve, which must be swept first. Fall back without sweeps.
   try {
     const withSweeps = exists ? [await sweep(shared), ...base] : [await sweep(kp.publicKey), base[0], await sweep(shared), base[1]];
-    return await send(kp, withSweeps);
+    return await send(kp, [...pre, ...withSweeps]);
   } catch (e) {
-    console.error('[lock] with sweeps failed, retrying plain:', e.message);
-    return send(kp, base);
+    console.error('[lock] with sweeps failed, retrying plain:', e.message, (e.logs || (e.getLogs ? [] : [])).slice(-6).join(' | '));
+    return send(kp, [...pre, ...base]);
   }
 }
 
