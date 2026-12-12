@@ -131,11 +131,20 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
         try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
       }
     }
-    let devBuyQuote = null;
+    let devBuyQuote = null, swapTx = null;
     if (quote && devBuy > 0) {
+      // Paired first buy is paid in the pair token. If the wallet doesn't hold enough, the same
+      // approval first swaps the SOL amount into it through Jupiter.
       const lpu = await chain.lamportsPerUnit(quote.mint, quote.decimals);
       if (!(lpu > 0)) return res.status(400).json({ error: 'Could not price the pair token for the first buy' });
-      devBuyQuote = String(Math.floor((devBuy * 1e9) / lpu));
+      const need = BigInt(Math.floor((devBuy * 1e9) / lpu));
+      const have = await chain.tokenBal(b.user, quote.mint, quote.quoteTokenProgram).catch(() => 0n);
+      if (BigInt(have) >= need) devBuyQuote = String(need);
+      else {
+        const sw = await chain.buildUserSwap(b.user, chain.SOL, quote.mint, Math.round(devBuy * 1e9));
+        swapTx = sw.tx;
+        devBuyQuote = String(sw.minOut);
+      }
     }
     vault.newWallet(); // fails fast if MASTER_KEY is not set
     const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website) };
@@ -155,14 +164,14 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
     }
     const w = vault.newWallet();
-    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote });
+    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote, buyAfterSwap: !!swapTx });
     await db.q(
       `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status,quote_mint,quote_program,quote_decimals,pair_symbol)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared',$11,$12,$13,$14)`,
       [built.mint, b.pairMint, pair.decimals, w.pubkey, w.sealed, name, symbol, imageUrl, b.user, uri,
         quote ? quote.mint : chain.SOL, quote ? quote.quoteTokenProgram : null, quote ? quote.decimals : 9, clean(b.pairSymbol, 16) || null],
     );
-    res.json({ mint: built.mint, wallet: w.pubkey, txs: built.txs, paired: !!quote, devBuyQuote });
+    res.json({ mint: built.mint, wallet: w.pubkey, txs: swapTx ? [swapTx, ...built.txs] : built.txs, paired: !!quote, devBuyQuote, swapsFirst: !!swapTx });
   } catch (e) {
     console.error('[prepare]', e.message);
     res.status(400).json({ error: /MASTER_KEY/.test(e.message) ? 'Launches are not switched on yet' : e.message });
@@ -175,7 +184,7 @@ app.post('/api/launch/submit', express.json({ limit: '64kb' }), async (req, res)
     const { mint, txs } = req.body || {};
     const [p] = await db.q("select * from projects where mint=$1 and status='prepared'", [mint]);
     if (!p) return res.status(404).json({ error: 'Launch not found or already sent' });
-    if (!Array.isArray(txs) || txs.length !== 2) return res.status(400).json({ error: 'Expected two signed transactions' });
+    if (!Array.isArray(txs) || txs.length < 2 || txs.length > 3) return res.status(400).json({ error: 'Expected the signed launch transactions' });
     const sigs = await chain.submitSigned(txs, { user: p.creator, mint });
     await db.q("update projects set status='locking' where id=$1", [p.id]);
     await engine.event(p, 'launch', { sig: sigs[0], note: 'Launched on pump.fun' });

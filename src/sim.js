@@ -49,6 +49,7 @@ module.exports = {
     return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
   },
   async pendingFees() { return { pending: BigInt(Math.floor(Math.random() * 20_000_000)), minimum: 1_000_000n, unit: 'sol' }; },
+  async buildUserSwap() { return { tx: Buffer.from('sim-swap').toString('base64'), minOut: 14_000_000n }; },
   async supportedQuotes() { return [{ mint: SOL, source: 'sol' }, { mint: USDC, source: 'global' }]; },
   async resolveQuote(mint) {
     if (mint !== USDC && !mint.startsWith('Xs')) throw new Error('not a quote mint');
@@ -73,7 +74,8 @@ module.exports = {
     addTk(o, quote.mint, out); st.price *= 0.99;
     return { sig: sig(), inAmount: BigInt(amount), outAmount: out };
   },
-  async tokenBal(owner, mint) { return mint === SOL ? BigInt(await module.exports.solBalance(owner)) : tk(owner, mint); },
+  async tokenBal(owner, mint) {
+    if (owner.startsWith('DemoWa11et')) return 0n; return mint === SOL ? BigInt(await module.exports.solBalance(owner)) : tk(owner, mint); },
   async uploadArweave({ meta }) {
     if (process.env.SIM_ARWEAVE_FAIL === '1') throw new Error('Arweave free allowance used up');
     const id = 'sim' + rnd() + rnd();

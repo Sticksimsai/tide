@@ -224,7 +224,7 @@ async function uploadMetadata({ image, mime, name, symbol, description, twitter,
 //  A: create the coin on pump.fun with the coin wallet as creator (+ optional first buy)
 //  F: send the coin wallet 0.02 SOL so it can lock the fee split and pay its first claims
 // The new mint key signs A here; the creator's wallet adds its signature in the browser.
-async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports, quoteMint, devBuyQuote }) {
+async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports, quoteMint, devBuyQuote, buyAfterSwap }) {
   const userPk = new PublicKey(user);
   const coinPk = new PublicKey(coinWallet);
   const mint = Keypair.generate();
@@ -266,8 +266,14 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   }).compileToV0Message());
   const size = a.serialize().length;
   if (size > 1232) throw new Error('Name, ticker or links are too long to fit in one transaction');
-  // Dry-run the launch on mainnet before the wallet ever opens.
-  const sim = await conn.simulateTransaction(a, { sigVerify: false, replaceRecentBlockhash: true });
+  // Dry-run the launch on mainnet before the wallet ever opens. If the first buy is paid with
+  // tokens the same approval swaps for first, they are not there yet: dry-run the create alone.
+  let simTx = a;
+  if (buyAfterSwap) {
+    simTx = new VersionedTransaction(new TransactionMessage({ payerKey: userPk, recentBlockhash: blockhash, instructions: [ixs[0]] }).compileToV0Message());
+    simTx.sign([mint]);
+  }
+  const sim = await conn.simulateTransaction(simTx, { sigVerify: false, replaceRecentBlockhash: true });
   if (sim.value.err) {
     const logs = (sim.value.logs || []).slice(-8).join(' | ');
     console.error('[launch sim]', JSON.stringify(sim.value.err), logs);
@@ -284,8 +290,8 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
 // Send the creator-signed launch transactions in order.
 async function submitSigned(txsB64, expect) {
   const sigs = [];
-  const first = VersionedTransaction.deserialize(Buffer.from(txsB64[0], 'base64'));
-  if (!first.message.staticAccountKeys.some((k) => k.toBase58() === expect.mint)) throw new Error('That is not the launch Tide prepared');
+  const all = txsB64.map((b) => VersionedTransaction.deserialize(Buffer.from(b, 'base64')));
+  if (!all.some((x) => x.message.staticAccountKeys.some((k) => k.toBase58() === expect.mint))) throw new Error('That is not the launch Tide prepared');
   for (const b of txsB64) {
     const tx = VersionedTransaction.deserialize(Buffer.from(b, 'base64'));
     if (tx.message.staticAccountKeys[0].toBase58() !== expect.user) throw new Error('Signed by a different wallet');
@@ -454,3 +460,17 @@ async function pendingFees(mint, quote) {
   return { pending: BigInt(m.distributableFees.toString()), minimum: BigInt(m.minimumRequired.toString()), unit: 'sol' };
 }
 module.exports.pendingFees = pendingFees;
+
+// A Jupiter swap for the creator's own wallet to sign (used to get the pair token for a paired first buy).
+async function buildUserSwap(user, inputMint, outputMint, amount) {
+  const quoteResponse = await quote(inputMint, outputMint, String(amount));
+  const { swapTransaction } = await jup('/swap', {
+    method: 'POST',
+    body: JSON.stringify({
+      quoteResponse, userPublicKey: user, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true,
+      prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 300_000, priorityLevel: 'medium' } },
+    }),
+  });
+  return { tx: swapTransaction, minOut: BigInt(quoteResponse.otherAmountThreshold) };
+}
+module.exports.buildUserSwap = buildUserSwap;
