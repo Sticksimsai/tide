@@ -3,6 +3,7 @@ const TF = [['5s', 5e3], ['15s', 15e3], ['30s', 30e3], ['1m', 6e4], ['5m', 3e5],
 const ROW = {
   support: ['▲ Support', 'up', 1], pulse: ['• Pulse', 'up', 1], trim: ['▼ Trim', 'down', -1],
   pair_buy: ['◆ Pair buy', 'pair', 0], drip: ['◆ Airdrop', 'pair', 0], fees: ['Fees in', 'dim', 1], lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'dim', 0], gas: ['Gas top-up', 'dim', 1],
+  buy: ['Buy', 'up', 1], sell: ['Sell', 'down', -1],
 };
 
 function dashboardHTML() {
@@ -111,20 +112,22 @@ function startDashboard(mint, mount) {
     if (mm) mm.innerHTML = `<a href="https://solscan.io/account/${c.wallet}" target="_blank" rel="noopener">Coin wallet ${short(c.wallet)}</a>`;
     document.title = `$${c.symbol || short(mint)} · Tide`;
 
-    const rows = c.events.slice(0, 26).map((e) => {
+    const rows = c.events.slice(0, 40).map((e) => {
       const [label, cls, sign] = ROW[e.kind] || [e.kind, 'dim', 0];
-      const ours = !['fees', 'lock', 'launch'].includes(e.kind);
+      const market = e.kind === 'buy' || e.kind === 'sell';
+      const ours = !market && !['fees', 'lock', 'launch'].includes(e.kind);
+      const who = market ? `<span class="${cls}">${label}</span> <span class="dim">${esc(short(e.note || ''))}</span>` : label;
       let amt = '';
       if (e.kind === 'drip') amt = `<span class="pair">${esc(e.note)}</span>`;
       else if (e.lamports) amt = `<span class="${cls}">${sign < 0 ? '−' : '+'}${fmt(lam(e.lamports), 3)} SOL</span>`;
       const mc = e.price ? mcap(e.price) : '';
       const link = e.sig && !e.sig.startsWith('sim') ? `https://solscan.io/tx/${e.sig}` : null;
-      const id = e.at + e.kind;
+      const id = (e.sig || e.at) + e.kind;
       return `<div class="row ${ours ? 'ours' : ''} ${seen && !seen.has(id) ? 'fresh' : ''}" ${link ? `onclick="window.open('${link}')" style="cursor:pointer"` : ''}>
-        <span class="t">${clock(e.at)}</span><span class="who ${cls === 'pair' ? 'pair' : ''}">${label}</span><span class="amt">${amt}</span><span class="x">${mc}</span></div>`;
+        <span class="t">${clock(e.at)}</span><span class="who ${cls === 'pair' ? 'pair' : ''}">${who}</span><span class="amt">${amt}</span><span class="x">${mc}</span></div>`;
     }).join('');
     document.getElementById('d-tape').innerHTML = rows || '<div class="dim" style="font-size:12px">No trades yet. Once fees are locked, the beat starts on its own.</div>';
-    seen = new Set(c.events.map((e) => e.at + e.kind));
+    seen = new Set(c.events.map((e) => (e.sig || e.at) + e.kind));
     paint(); countdown();
   }
   load();

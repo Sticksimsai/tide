@@ -89,6 +89,11 @@ module.exports = {
     return { lamports, sig: sig() };
   },
   async price(mint) { return s(mint).price; },
+  async marketTrades(mint, until) { // demo: an occasional random trader
+    if (Math.random() > 0.35) return { last: until, trades: [] };
+    const side = Math.random() > 0.45 ? 'buy' : 'sell', sol = 0.02 + Math.random() * 0.6, sg = sig();
+    return { last: sg, trades: [{ sig: sg, at: Math.floor(Date.now() / 1000), side, trader: Keypair.generate().publicKey.toBase58(), tokens: BigInt(Math.floor(sol / s(mint).price * 1e6)), quote: BigInt(Math.floor(sol * 1e9)) }] };
+  },
   async swap(kp, inMint, outMint, amount) {
     const isBuy = inMint === SOL;
     const mint = isBuy ? outMint : inMint;

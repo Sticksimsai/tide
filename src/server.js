@@ -306,7 +306,10 @@ app.get('/api/featured', async (_req, res) => {
 app.get('/api/coin/:mint', async (req, res) => {
   const [p] = await db.q(`select ${PUBLIC_COLS} from projects where mint=$1 order by (status='live') desc, id desc limit 1`, [req.params.mint]);
   if (!p) return res.status(404).json({ error: 'not found' });
-  const events = await db.q('select kind, lamports::text, tokens::text, price, sig, note, at from events where project_id=$1 order by id desc limit 300', [p.id]);
+  // Tide's own activity, plus the latest market trades, newest first.
+  const own = await db.q("select kind, lamports::text, tokens::text, price, sig, note, at from events where project_id=$1 and kind not in ('buy','sell') order by id desc limit 300", [p.id]);
+  const mkt = await db.q("select kind, lamports::text, tokens::text, price, sig, note, at from events where project_id=$1 and kind in ('buy','sell') order by id desc limit 60", [p.id]);
+  const events = [...own, ...mkt].sort((a, b) => new Date(b.at) - new Date(a.at));
   const [v] = await db.q("select coalesce(sum(lamports),0)::text as v from events where project_id=$1 and kind in ('support','trim','pulse')", [p.id]);
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
   res.json({
@@ -346,7 +349,7 @@ app.get('/api/overview', async (_req, res) => {
   const drips = await db.q("select note from events where kind='drip'");
   const events = await db.q(
     `select e.kind, e.lamports::text, e.tokens::text, e.price, e.sig, e.note, e.at, p.mint, p.symbol, p.pair_mint
-     from events e join projects p on p.id=e.project_id order by e.id desc limit 400`,
+     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') order by e.id desc limit 400`,
   );
   res.json({
     ...t, beat_volume: v.v, beat_trades: v.n, airdropped_sol: await airdroppedSol(null),
@@ -359,7 +362,7 @@ app.get('/api/overview', async (_req, res) => {
 app.get('/api/feed', async (_req, res) => {
   res.json(await db.q(
     `select e.kind, e.lamports::text, e.tokens::text, e.sig, e.note, e.at, p.mint, p.symbol
-     from events e join projects p on p.id=e.project_id order by e.id desc limit 60`,
+     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') order by e.id desc limit 60`,
   ));
 });
 

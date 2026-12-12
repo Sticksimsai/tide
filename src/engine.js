@@ -271,6 +271,32 @@ async function dripTick() {
 
 // Main token ($TIDE): price only, for the homepage chart. No beat, no airdrop.
 // Stored as project_id 0. Quietly does nothing until the mint exists on chain.
+// Everyone's trades on each coin, for the coin page's trade list (Tide's own show as beat rows).
+const lastSeen = new Map();
+async function tradesTick() {
+  const coins = await db.q("select * from projects where status in ('locking','live')");
+  for (const p of coins) {
+    try {
+      const key = 'trades:' + p.id;
+      if (!lastSeen.has(p.id)) { const [r] = await db.q('select v from settings where k=$1', [key]); lastSeen.set(p.id, r ? r.v : null); }
+      const { last, trades } = await chain.marketTrades(p.mint, lastSeen.get(p.id), isPaired(p) ? p.quote_mint : null);
+      const r = trades.length ? await rate(p) : 1;
+      for (const t of trades) {
+        if (t.trader === p.wallet) continue; // the beat: already listed
+        const lamports = isPaired(p) ? toSol(t.quote, r) : t.quote;
+        const price = Number(lamports) / 1e9 / (Number(t.tokens) / 1e6);
+        await db.q('insert into events(project_id,kind,lamports,tokens,price,sig,note,at) values($1,$2,$3,$4,$5,$6,$7,$8)',
+          [p.id, t.side, String(lamports), String(t.tokens), price, t.sig, t.trader, new Date(t.at * 1000).toISOString()]);
+        if (price > 0) pushTick(p.id, price);
+      }
+      if (last && last !== lastSeen.get(p.id)) {
+        lastSeen.set(p.id, last);
+        await db.q('insert into settings(k,v) values($1,$2) on conflict (k) do update set v=excluded.v', [key, last]);
+      }
+    } catch (e) { log('trades', p.symbol, e.message); }
+  }
+}
+
 async function mainTick() {
   if (!cfg.MAIN_MINT) return;
   try {
@@ -300,6 +326,7 @@ function run() {
   every(cfg.CLAIM_EVERY_MS, claimTick);
   every(cfg.BEAT_TICK_MS, beatTick);
   every(cfg.BEAT_TICK_MS, mainTick);
+  every(8000, tradesTick);
   every(Math.min(Math.floor(cfg.DRIP_EVERY_MS / 4), 20_000), dripTick);
   log(`engine started${cfg.DRY_RUN ? ' (DRY_RUN, simulated chain)' : ''}`);
 }

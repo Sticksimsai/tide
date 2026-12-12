@@ -418,6 +418,51 @@ async function waitServed(urls, maxMs) {
   }
   return left.size === 0;
 }
+// Everyone's buys and sells of a coin since `until` (a signature), oldest first. Read from each
+// transaction's balance changes, so it covers the curve and the pool after graduation.
+async function marketTrades(mint, until, quoteMint) {
+  const list = await conn.getSignaturesForAddress(new PublicKey(mint), { until: until || undefined, limit: until ? 60 : 25 });
+  const sigs = list.filter((s) => !s.err).map((s) => s.signature).reverse();
+  const out = { last: list.length ? list[0].signature : until, trades: [] };
+  if (!sigs.length) return out;
+  const txs = await conn.getParsedTransactions(sigs, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' });
+  const paired = quoteMint && quoteMint !== SOL;
+  const qMint = paired ? quoteMint : SOL;
+  txs.forEach((tx, n) => {
+    try {
+      if (!tx || !tx.meta || tx.meta.err) return;
+      const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey.toBase58());
+      const delta = (m) => {
+        const d = new Map();
+        for (const b of tx.meta.postTokenBalances || []) if (b.mint === m && b.owner) d.set(b.owner, (d.get(b.owner) || 0n) + BigInt(b.uiTokenAmount.amount));
+        for (const b of tx.meta.preTokenBalances || []) if (b.mint === m && b.owner) d.set(b.owner, (d.get(b.owner) || 0n) - BigInt(b.uiTokenAmount.amount));
+        return d;
+      };
+      const abs = (x) => (x < 0n ? -x : x);
+      const d = delta(mint);
+      // The curve or pool is a program-owned address; traders are ordinary wallets.
+      let venue = null;
+      for (const [o, v] of d) if (v !== 0n && !PublicKey.isOnCurve(new PublicKey(o).toBytes()) && (!venue || abs(v) > abs(d.get(venue)))) venue = o;
+      if (!venue) return;
+      const others = [...d].filter(([o, v]) => o !== venue && v !== 0n);
+      if (!others.length) return;
+      const vd = d.get(venue);
+      let side, tokens, trader;
+      const gained = others.filter(([, v]) => v > 0n), lost = others.filter(([, v]) => v < 0n);
+      if (vd < 0n || (!lost.length && gained.length)) { // tokens left the venue (or the launch tx's first buy)
+        side = 'buy'; tokens = gained.reduce((a, [, v]) => a + v, 0n); trader = gained.sort((a, b) => (b[1] > a[1] ? 1 : -1))[0];
+      } else { side = 'sell'; tokens = abs(vd); trader = lost.sort((a, b) => (a[1] > b[1] ? 1 : -1))[0]; }
+      if (!trader || tokens <= 0n) return;
+      const qd = delta(qMint).get(venue);
+      let quote = qd ? abs(qd) : 0n;
+      if (!quote && !paired) { const i = keys.indexOf(venue); if (i >= 0) quote = abs(BigInt(tx.meta.postBalances[i]) - BigInt(tx.meta.preBalances[i])); }
+      if (quote <= 0n) return;
+      out.trades.push({ sig: sigs[n], at: tx.blockTime || Math.floor(Date.now() / 1000), side, trader: trader[0], tokens, quote });
+    } catch (_) {}
+  });
+  return out;
+}
+module.exports.marketTrades = marketTrades;
 module.exports.uploadArweave = uploadArweave;
 module.exports.shrinkImage = shrinkImage;
 
