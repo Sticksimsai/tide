@@ -154,12 +154,16 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
     const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: `${siteBase}/coin/${mintKp.publicKey.toBase58()}` };
     let uri, imageUrl = null;
     try {
+      // Tide hosts the image and details itself: they are served the instant the coin is created, so
+      // the picture and links show everywhere straight away. Arweave (METADATA=arweave) is permanent
+      // but takes minutes to appear, which left new coins with no picture.
+      if (cfg.METADATA !== 'arweave') throw new Error('self-hosting by default');
       // pump.fun no longer takes anonymous uploads, so metadata goes to Arweave (permanent, decentralised).
       ({ uri, imageUrl } = await chain.uploadArweave({ image, signerSecret: await uploaderSecret(), meta: { ...cleanMeta(md), showName: true, createdOn: cfg.PUBLIC_URL || `https://${req.get('host')}` } }));
       console.log('[prepare] metadata on Arweave', uri);
     } catch (e) {
       // Arweave unavailable: host the image and metadata on Tide instead.
-      console.warn('[prepare] Arweave upload failed, self-hosting metadata:', e.message);
+      if (cfg.METADATA === 'arweave') console.warn('[prepare] Arweave upload failed, self-hosting metadata:', e.message);
       const base = cfg.PUBLIC_URL || `https://${req.get('host')}`;
       const id = require('crypto').randomBytes(9).toString('base64url');
       imageUrl = `${base}/m/${id}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`;

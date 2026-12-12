@@ -13,6 +13,7 @@ module.exports = {
   MAIN_MINT: process.env.MAIN_MINT || '44UJSKZMPFE221ejFb5CDP8CW8hjLPzHyB4PpwKQpump', // $TIDE, the launchpad's own token
   MAIN_CA_PUBLIC: process.env.MAIN_CA_PUBLIC === '1', // show/copy the $TIDE address in the header; off until launch
   HIDDEN_MINTS: (process.env.HIDDEN_MINTS || 'EXQb6BJbfu5ryaLrnJf3SZJ8t1CSPqWZMBEx3kAbvxmC').split(',').map((s) => s.trim()).filter(Boolean), // coins not listed on the site
+  METADATA: process.env.METADATA || 'self', // 'self' = hosted by Tide (instant); 'arweave' = permanent but slow to appear
   FEATURED_MINT: process.env.FEATURED_MINT || '', // coin shown on the home dashboard (default: most fees)
   PUBLIC_URL: process.env.PUBLIC_URL || '', // e.g. https://launchontide.fun (defaults to the request host)
   SITE_NAME: process.env.SITE_NAME || 'Tide',
