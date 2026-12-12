@@ -101,7 +101,9 @@ async function claimTick() {
     await withProject(p, async () => {
       const kp = vault.open(p.wallet_sealed);
       const paired = isPaired(p);
-      const got = paired ? await chain.claimFeesQuote(p.mint, kp, quoteOf(p)) : await chain.claimFees(p.mint, kp);
+      let accounted = 0n;
+      if (paired) { const [f] = await db.q('select beat_bucket::text, pair_bucket::text from projects where id=$1', [p.id]); accounted = B(f.beat_bucket) + B(f.pair_bucket); }
+      const got = paired ? await chain.claimFeesQuote(p.mint, kp, quoteOf(p), accounted) : await chain.claimFees(p.mint, kp);
       const total = B(paired ? got.amount : got.lamports);
       if (total <= 0n) return;
       const r = await rate(p);

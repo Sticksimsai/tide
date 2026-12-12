@@ -477,16 +477,34 @@ async function tokenBal(owner, mint, program) {
   return tokenBalance(owner, mint, new PublicKey(program));
 }
 // Pull creator fees (paid in the quote token) into the coin wallet. Returns quote base units received.
-async function claimFeesQuote(mint, kp, quote) {
+async function claimFeesQuote(mint, kp, quote, accounted) {
   const qm = new PublicKey(quote.mint), qp = new PublicKey(quote.program);
-  const vault = await online.getCreatorVaultQuoteBalances(pump.feeSharingConfigPda(new PublicKey(mint)), [qm]);
-  const here = vault.find((v) => v.mint.equals(qm));
-  if (!here || BigInt(here.total.toString()) === 0n) return { amount: 0n };
-  const { instructions } = await online.buildDistributeCreatorFeesInstructions(new PublicKey(mint), { quoteMint: qm, quoteTokenProgram: qp, payer: kp.publicKey });
-  const before = await tokenBalance(kp.publicKey.toBase58(), quote.mint, qp);
-  const sig = await send(kp, instructions);
-  const after = await tokenBalance(kp.publicKey.toBase58(), quote.mint, qp);
-  return { amount: after - before, sig };
+  const mintPk = new PublicKey(mint);
+  let sig;
+  // Fees wait in two places: pump's creator vault, and on the curve itself until swept.
+  const { vault, curve, complete } = await quoteFeesWaiting(mintPk, qm);
+  const retryPool = complete && Date.now() - (lastPoolTry.get(mint) || 0) > 10 * 60_000; // pool fees can't be read cheaply
+  if (vault > 0n || curve > 0n || retryPool) {
+    if (retryPool) lastPoolTry.set(mint, Date.now());
+    try {
+      const { instructions } = await online.buildDistributeCreatorFeesInstructions(mintPk, { quoteMint: qm, quoteTokenProgram: qp, payer: kp.publicKey });
+      sig = await send(kp, instructions);
+    } catch (e) { if (vault > 0n || curve > 0n) console.error('[claim]', mint, e.message, (e.logs || []).slice(-4).join(' | ')); }
+  }
+  // Count whatever the wallet holds beyond what is already in its buckets: that also picks up
+  // fees pump paid out during the fee lock, or that anyone else's distribute call sent over.
+  const bal = await tokenBalance(kp.publicKey.toBase58(), quote.mint, qp);
+  const amount = bal - BigInt(accounted || 0);
+  return { amount: amount > 0n ? amount : 0n, sig };
+}
+const lastPoolTry = new Map();
+async function quoteFeesWaiting(mintPk, qm) {
+  const [v, bc] = await Promise.all([
+    online.getCreatorVaultQuoteBalances(pump.feeSharingConfigPda(mintPk), [qm]).catch(() => []),
+    online.fetchBondingCurve(mintPk).catch(() => null),
+  ]);
+  const here = v.find((x) => x.mint.equals(qm));
+  return { vault: here ? BigInt(here.total.toString()) : 0n, curve: bc && bc.creatorFee ? BigInt(bc.creatorFee.toString()) : 0n, complete: !!(bc && bc.complete) };
 }
 // Price in quote base units per whole coin, and whether the curve has graduated.
 async function curveState(mint, quote) {
@@ -545,9 +563,8 @@ module.exports.tokenBal = tokenBal;
 async function pendingFees(mint, quote) {
   const mintPk = new PublicKey(mint);
   if (quote && quote.mint !== SOL) {
-    const v = await online.getCreatorVaultQuoteBalances(pump.feeSharingConfigPda(mintPk), [new PublicKey(quote.mint)]);
-    const here = v.find((x) => x.mint.toBase58() === quote.mint);
-    return { pending: here ? BigInt(here.total.toString()) : 0n, minimum: null, unit: 'quote' };
+    const w = await quoteFeesWaiting(mintPk, new PublicKey(quote.mint));
+    return { pending: w.vault + w.curve, minimum: null, unit: 'quote' };
   }
   const m = await online.getMinimumDistributableFee(mintPk);
   return { pending: BigInt(m.distributableFees.toString()), minimum: BigInt(m.minimumRequired.toString()), unit: 'sol' };
