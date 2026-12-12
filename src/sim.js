@@ -3,6 +3,7 @@
 const { PublicKey, Keypair } = require('@solana/web3.js');
 const SOL = 'So11111111111111111111111111111111111111112';
 const state = new Map();
+const locked = new Set();
 const rnd = () => Math.random().toString(36).slice(2, 10);
 const sig = () => 'sim' + rnd() + rnd();
 
@@ -31,8 +32,15 @@ module.exports = {
     return { programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), decimals: mint === SOL ? 9 : 6, supply: 1_000_000_000_000_000n, isSol: mint === SOL };
   },
   async checkLock(mint) {
-    return Date.now() - s(mint).born > 10_000 ? { ok: true, holders: [] } : { ok: false, reason: 'Waiting for the locked split on pump.fun' };
+    return locked.has(mint) ? { ok: true, holders: [] } : { ok: false, reason: 'Waiting for the fee lock' };
   },
+  async uploadMetadata({ name }) { return 'https://ipfs.io/ipfs/sim-' + name.replace(/\W/g, ''); },
+  async buildLaunch() {
+    const mint = Keypair.generate().publicKey.toBase58();
+    return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
+  },
+  async submitSigned(txs) { return txs.map(() => sig()); },
+  async lockFees(mint) { locked.add(mint); return sig(); },
   async claimFees(_mint, kp) {
     const lamports = Math.floor(5_000_000 + Math.random() * 60_000_000);
     module.exports._add(kp.publicKey.toBase58(), lamports);

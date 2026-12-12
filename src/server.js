@@ -8,9 +8,12 @@ const engine = require('./engine');
 const { chain } = engine;
 
 const app = express();
-app.use(express.json({ limit: '20kb' }));
+
 const pub = path.join(__dirname, '..', 'public');
 app.use(express.static(pub, { extensions: ['html'] }));
+// Browser build of web3.js, so the launch page can hand transactions to the wallet.
+app.get('/vendor/web3.js', (_req, res) => res.sendFile(require.resolve('@solana/web3.js/lib/index.iife.min.js')));
+app.get('/use', (_req, res) => res.redirect(301, '/launch'));
 
 const isKey = (s) => { try { return new PublicKey(s).toBase58() === s; } catch { return false; } };
 const PUBLIC_COLS = `id, mint, pair_mint, pair_decimals, wallet, name, symbol, image, status, created_at, live_at,
@@ -33,49 +36,75 @@ async function meta(mint) {
 }
 
 const hits = new Map();
-function limited(ip) {
+function limited(ip, max = 12) {
   const now = Date.now();
   const h = (hits.get(ip) || []).filter((t) => now - t < 3600_000);
   h.push(now);
   hits.set(ip, h);
-  return h.length > 10;
+  return h.length > max;
 }
 
-app.post('/api/register', async (req, res) => {
+const DEV_BUYS = [0, 0.1, 0.5, 1];
+const clean = (s, n) => String(s || '').trim().slice(0, n);
+const url = (s) => { s = clean(s, 200); if (!s) return ''; return /^https?:\/\//i.test(s) ? s : 'https://' + s; };
+
+// Step 1: upload metadata, make the coin wallet, build the launch transactions for the creator to sign.
+app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res) => {
   try {
-    if (limited(req.ip)) return res.status(429).json({ error: 'Too many registrations, try again later' });
-    const { mint, pairMint } = req.body || {};
-    if (!isKey(mint)) return res.status(400).json({ error: 'That coin address is not valid' });
-    if (!isKey(pairMint)) return res.status(400).json({ error: 'That pair token address is not valid' });
-    if (mint === pairMint) return res.status(400).json({ error: 'The pair token must be a different token' });
-    const live = await db.q("select 1 from projects where mint=$1 and status='live'", [mint]);
-    if (live.length) return res.status(409).json({ error: 'This coin is already live' });
+    if (limited(req.ip)) return res.status(429).json({ error: 'Too many launches from here. Try again in an hour.' });
+    const b = req.body || {};
+    if (!isKey(b.user)) return res.status(400).json({ error: 'Connect a wallet first' });
+    const name = clean(b.name, 32), symbol = clean(b.symbol, 10).replace(/^\$/, '').toUpperCase();
+    if (!name) return res.status(400).json({ error: 'Add a name' });
+    if (!/^[A-Z0-9]{1,10}$/.test(symbol)) return res.status(400).json({ error: 'Ticker must be 1 to 10 letters or numbers' });
+    if (!isKey(b.pairMint)) return res.status(400).json({ error: 'Pick a pair token for your holders' });
+    const devBuy = Number(b.devBuySol || 0);
+    if (!DEV_BUYS.includes(devBuy)) return res.status(400).json({ error: 'Pick a first buy' });
+    const m = /^data:(image\/(png|jpeg|gif|webp));base64,(.+)$/.exec(b.image || '');
+    if (!m) return res.status(400).json({ error: 'Add an image (PNG, JPG, GIF or WebP)' });
+    const image = Buffer.from(m[3], 'base64');
+    if (image.length > 4 * 1024 * 1024) return res.status(400).json({ error: 'Image must be 4 MB or smaller' });
 
-    await chain.mintInfo(mint);
-    const pair = await chain.mintInfo(pairMint);
+    const pair = await chain.mintInfo(b.pairMint);
     if (!pair.isSol && !cfg.DRY_RUN) {
-      // Make sure there is a route to buy the pair token at all.
-      try { await chain.price(pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
+      try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
     }
-
+    vault.newWallet(); // fails fast if MASTER_KEY is not set
+    const uri = await chain.uploadMetadata({
+      image, mime: m[1], name, symbol, description: clean(b.description, 1000),
+      twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website),
+    });
+    let imageUrl = null;
+    if (!cfg.DRY_RUN) { try { imageUrl = (await (await fetch(uri)).json()).image || null; } catch {} }
     const w = vault.newWallet();
-    const m = await meta(mint);
-    const [p] = await db.q(
-      `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image) values($1,$2,$8,$3,$4,$5,$6,$7) returning ${PUBLIC_COLS}`,
-      [mint, pairMint, w.pubkey, w.sealed, m.name || null, m.symbol || null, m.image || null, pair.decimals],
+    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9) });
+    await db.q(
+      `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared')`,
+      [built.mint, b.pairMint, pair.decimals, w.pubkey, w.sealed, name, symbol, imageUrl, b.user, uri],
     );
-    res.json(p);
+    res.json({ mint: built.mint, wallet: w.pubkey, txs: built.txs });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    console.error('[prepare]', e.message);
+    res.status(400).json({ error: /MASTER_KEY/.test(e.message) ? 'Launches are not switched on yet' : e.message });
   }
 });
 
-app.get('/api/setup/:wallet', async (req, res) => {
-  const [p] = await db.q(`select ${PUBLIC_COLS} from projects where wallet=$1`, [req.params.wallet]);
-  if (!p) return res.status(404).json({ error: 'not found' });
-  let lock = { ok: p.status === 'live' };
-  if (p.status === 'pending') { try { lock = await chain.checkLock(p.mint, p.wallet); } catch (e) { lock = { ok: false, reason: e.message }; } }
-  res.json({ ...p, lock });
+// Step 2: the creator signed both transactions; send them, then lock the fees.
+app.post('/api/launch/submit', express.json({ limit: '64kb' }), async (req, res) => {
+  try {
+    const { mint, txs } = req.body || {};
+    const [p] = await db.q("select * from projects where mint=$1 and status='prepared'", [mint]);
+    if (!p) return res.status(404).json({ error: 'Launch not found or already sent' });
+    if (!Array.isArray(txs) || txs.length !== 2) return res.status(400).json({ error: 'Expected two signed transactions' });
+    const sigs = await chain.submitSigned(txs, { user: p.creator, mint });
+    await db.q("update projects set status='locking' where id=$1", [p.id]);
+    await engine.event(p, 'launch', { sig: sigs[0], note: 'Launched on pump.fun' });
+    engine.lockTick().catch(() => {}); // lock right away rather than waiting for the loop
+    res.json({ ok: true, mint, sig: sigs[0] });
+  } catch (e) {
+    console.error('[submit]', e.message);
+    res.status(400).json({ error: e.message });
+  }
 });
 
 const holdersPaid = (events) => events.filter((e) => e.kind === 'drip').reduce((a, e) => a + (parseInt(e.note, 10) || 0), 0);

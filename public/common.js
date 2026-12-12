@@ -31,7 +31,7 @@ function chrome(active, { legend = false } = {}) {
     <header class="top">
       <a class="logo" href="/">${LOGO}<span id="sitename">Tide</span></a>
       <nav>
-        <a href="/use" class="${active === 'use' ? 'on' : ''}">Use Tide</a>
+        <a href="/launch" class="${active === 'launch' ? 'on' : ''}">Launch</a>
         <a href="/coins" class="${active === 'coins' ? 'on' : ''}">Coins</a>
         <a href="/how" class="${active === 'how' ? 'on' : ''}">How it works</a>
       </nav>

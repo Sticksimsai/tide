@@ -40,16 +40,24 @@ async function withProject(p, fn) {
   }
 }
 
-// 1. Pending projects go live once 100% of creator fees are locked to their wallet.
+// 1. Launched coins: Tide sends the lock (100% of creator fees to the coin wallet,
+//    which pump allows to be set only once), then the coin goes live.
+const lockTried = new Map();
 async function lockTick() {
-  for (const p of await db.q("select * from projects where status='pending' and created_at > now() - interval '14 days'")) {
+  for (const p of await db.q("select * from projects where status='locking' and created_at > now() - interval '7 days'")) {
     await withProject(p, async () => {
       const r = await chain.checkLock(p.mint, p.wallet);
-      if (!r.ok) return;
-      // Several people can register the same mint; only the wallet that was actually locked goes live.
-      await db.q("update projects set status='live', live_at=now() where id=$1", [p.id]);
-      await event(p, 'lock', { note: '100% of creator fees locked to this wallet' });
-      log('live', p.mint, p.wallet);
+      if (r.ok) {
+        await db.q("update projects set status='live', live_at=now() where id=$1", [p.id]);
+        await event(p, 'lock', { note: '100% of creator fees locked to this coin wallet' });
+        log('live', p.mint);
+        return;
+      }
+      const last = lockTried.get(p.id) || 0;
+      if (Date.now() - last < 60_000) return; // one attempt a minute
+      lockTried.set(p.id, Date.now());
+      const sig = await chain.lockFees(p.mint, vault.open(p.wallet_sealed));
+      log('lock sent', p.mint, sig);
     });
   }
 }
@@ -207,4 +215,4 @@ function start() {
   log(`engine started${cfg.DRY_RUN ? ' (DRY_RUN, simulated chain)' : ''}`);
 }
 
-module.exports = { start, chain, getTicks, lockTick, claimTick, beatTick, dripTick };
+module.exports = { start, chain, getTicks, event, lockTick, claimTick, beatTick, dripTick };

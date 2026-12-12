@@ -23,8 +23,8 @@ async function init() {
       pair_decimals int not null default 6,
       wallet text not null unique,
       wallet_sealed text not null,
-      name text, symbol text, image text,
-      status text not null default 'pending',  -- pending | live | paused
+      name text, symbol text, image text, creator text, uri text,
+      status text not null default 'prepared',  -- prepared | locking | live
       created_at timestamptz not null default now(),
       live_at timestamptz,
       fees_in bigint not null default 0,        -- lamports received from pump
@@ -53,6 +53,10 @@ async function init() {
     );
     create index if not exists events_project on events(project_id, id);
   `);
+  // Columns added after the first deploy.
+  for (const col of ['creator text', 'uri text']) {
+    await pool.query(`alter table projects add column if not exists ${col}`);
+  }
 }
 
 const q = (text, params) => pool.query(text, params).then((r) => r.rows);

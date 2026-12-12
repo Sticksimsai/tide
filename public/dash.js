@@ -2,7 +2,7 @@
 const TF = [['5s', 5e3], ['15s', 15e3], ['30s', 30e3], ['1m', 6e4], ['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['All', 0]];
 const ROW = {
   support: ['▲ Support', 'up', 1], pulse: ['• Pulse', 'up', 1], trim: ['▼ Trim', 'down', -1],
-  pair_buy: ['◆ Pair buy', 'pair', 0], drip: ['◆ Drip', 'pair', 0], fees: ['Fees in', 'dim', 1], lock: ['Fees locked', 'dim', 0],
+  pair_buy: ['◆ Pair buy', 'pair', 0], drip: ['◆ Drip', 'pair', 0], fees: ['Fees in', 'dim', 1], lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'dim', 0],
 };
 
 function dashboardHTML() {
@@ -60,7 +60,7 @@ function startDashboard(mint, mount) {
     const dripped = Number(c.pair_dripped) / 10 ** (isSol ? 9 : c.pair_decimals);
     const beats = c.events.filter((e) => ['support', 'trim', 'pulse'].includes(e.kind)).length;
     document.getElementById('d-fees').innerHTML = bigNum(lam(c.fees_in)) + '<small>SOL</small>';
-    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : 'waiting for lock'} · $${c.symbol || ''}`;
+    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}`;
     document.getElementById('d-vol').innerHTML = bigNum(lam(c.beat_volume), 3) + '<small>SOL</small>';
     document.getElementById('d-vol-sub').textContent = `${beats} beat trades · ${compact(Number(c.beat_tokens) / 1e6)} ${c.symbol || 'coins'} held`;
     document.getElementById('d-drip').innerHTML = `<span class="pair">${bigNum(dripped, 3).replace(/<i>/g, '<i style="color:#2f4d80">')}</span><small>${esc(pairName(c))}</small>`;
@@ -75,7 +75,7 @@ function startDashboard(mint, mount) {
 
     const rows = c.events.slice(0, 26).map((e) => {
       const [label, cls, sign] = ROW[e.kind] || [e.kind, 'dim', 0];
-      const ours = e.kind !== 'fees' && e.kind !== 'lock';
+      const ours = !['fees', 'lock', 'launch'].includes(e.kind);
       let amt = '';
       if (e.kind === 'drip') amt = `<span class="pair">${esc(e.note)}</span>`;
       else if (e.lamports) amt = `<span class="${cls}">${sign < 0 ? '−' : '+'}${fmt(lam(e.lamports), 3)} SOL</span>`;

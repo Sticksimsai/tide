@@ -56,7 +56,8 @@ async function checkLock(mint, wallet) {
   const ours = holders.find((h) => h.address === wallet);
   if (!ours) return { ok: false, reason: 'Our wallet is not a shareholder', holders };
   if (ours.bps !== 10000) return { ok: false, reason: `Our wallet gets ${ours.bps / 100}%, needs 100%`, holders };
-  if (!sc.adminRevoked) return { ok: false, reason: 'Split is set but not locked yet', holders };
+  // pump lets the split be updated only once, so a set split with no edits left is locked.
+  if (!sc.adminRevoked && pump.isSharingConfigEditable({ sharingConfig: sc })) return { ok: false, reason: 'Split is set but not locked yet', holders };
   return { ok: true, holders };
 }
 
@@ -195,3 +196,102 @@ module.exports = {
   gasPayer: gasPayer ? gasPayer.publicKey.toBase58() : null,
   SOL, solBalance, mintInfo, checkLock, claimFees, price, swap, tokenBalance, holders, missingAtas, airdrop, transferSol,
 };
+
+// ---------- Launchpad ----------
+const BN = require('bn.js');
+
+// Upload image + metadata to pump.fun's IPFS endpoint; returns the metadata URI.
+async function uploadMetadata({ image, mime, name, symbol, description, twitter, telegram, website }) {
+  const fd = new FormData();
+  fd.append('file', new Blob([image], { type: mime }), 'image');
+  fd.append('name', name);
+  fd.append('symbol', symbol);
+  fd.append('description', description || '');
+  if (twitter) fd.append('twitter', twitter);
+  if (telegram) fd.append('telegram', telegram);
+  if (website) fd.append('website', website);
+  fd.append('showName', 'true');
+  const r = await fetch('https://pump.fun/api/ipfs', { method: 'POST', body: fd });
+  if (!r.ok) throw new Error(`Image upload failed (${r.status})`);
+  const j = await r.json();
+  if (!j.metadataUri) throw new Error('Image upload returned no metadata');
+  return j.metadataUri;
+}
+
+// Two transactions for the creator's wallet to sign:
+//  A: create the coin on pump.fun with the coin wallet as creator (+ optional first buy)
+//  F: send the coin wallet 0.02 SOL so it can lock the fee split and pay its first claims
+// The new mint key signs A here; the creator's wallet adds its signature in the browser.
+async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports }) {
+  const userPk = new PublicKey(user);
+  const coinPk = new PublicKey(coinWallet);
+  const mint = Keypair.generate();
+  let ixs;
+  if (devBuyLamports > 0) {
+    const [global, feeConfig] = await Promise.all([online.fetchGlobal(), online.fetchFeeConfig()]);
+    const solAmount = new BN(String(devBuyLamports));
+    const amount = pump.getBuyTokenAmountFromSolAmount({
+      global, feeConfig, mintSupply: null, bondingCurve: null, amount: solAmount, quoteMint: spl.NATIVE_MINT,
+    });
+    ixs = await pump.PUMP_SDK.createV2AndBuyInstructions({
+      global, mint: mint.publicKey, name, symbol, uri, creator: coinPk, user: userPk,
+      amount, solAmount: solAmount.muln(105).divn(100), mayhemMode: false, // 5% slippage room
+    });
+  } else {
+    ixs = [await pump.PUMP_SDK.createV2Instruction({ mint: mint.publicKey, name, symbol, uri, creator: coinPk, user: userPk, mayhemMode: false })];
+  }
+  const { blockhash } = await conn.getLatestBlockhash();
+  const a = new VersionedTransaction(new TransactionMessage({ payerKey: userPk, recentBlockhash: blockhash, instructions: ixs }).compileToV0Message());
+  a.sign([mint]);
+  const f = new VersionedTransaction(new TransactionMessage({
+    payerKey: userPk, recentBlockhash: blockhash,
+    instructions: [SystemProgram.transfer({ fromPubkey: userPk, toPubkey: coinPk, lamports: 20_000_000 })],
+  }).compileToV0Message());
+  const size = a.serialize().length;
+  if (size > 1232) throw new Error('Name, ticker or links are too long to fit in one transaction');
+  return { mint: mint.publicKey.toBase58(), txs: [a, f].map((t) => Buffer.from(t.serialize()).toString('base64')) };
+}
+
+// Send the creator-signed launch transactions in order.
+async function submitSigned(txsB64, expect) {
+  const sigs = [];
+  const first = VersionedTransaction.deserialize(Buffer.from(txsB64[0], 'base64'));
+  if (!first.message.staticAccountKeys.some((k) => k.toBase58() === expect.mint)) throw new Error('That is not the launch Tide prepared');
+  for (const b of txsB64) {
+    const tx = VersionedTransaction.deserialize(Buffer.from(b, 'base64'));
+    if (tx.message.staticAccountKeys[0].toBase58() !== expect.user) throw new Error('Signed by a different wallet');
+    const sig = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
+    const bh = await conn.getLatestBlockhash();
+    const res = await conn.confirmTransaction({ signature: sig, ...bh }, 'confirmed');
+    if (res.value.err) throw new Error(`Launch transaction failed: ${sig}`);
+    sigs.push(sig);
+  }
+  return sigs;
+}
+
+// Lock 100% of creator fees to the coin wallet. pump lets a split be set only once.
+async function lockFees(mint, kp) {
+  const mintPk = new PublicKey(mint);
+  const shared = pump.feeSharingConfigPda(mintPk);
+  const exists = await conn.getAccountInfo(shared);
+  const base = [];
+  if (!exists) base.push(await pump.PUMP_SDK.createFeeSharingConfig({ creator: kp.publicKey, mint: mintPk, pool: null }));
+  base.push(await pump.PUMP_SDK.updateFeeShares({
+    authority: kp.publicKey, mint: mintPk, currentShareholders: [kp.publicKey],
+    newShareholders: [{ address: kp.publicKey, shareBps: 10000 }], bondingCurveComplete: false,
+  }));
+  const sweep = (creator) => pump.PUMP_SDK.sweepCreatorFeeInstruction({ payer: kp.publicKey, mint: mintPk, creator, quoteMint: spl.NATIVE_MINT });
+  // The first buy can leave creator fees on the curve, which must be swept first. Fall back without sweeps.
+  try {
+    const withSweeps = exists ? [await sweep(shared), ...base] : [await sweep(kp.publicKey), base[0], await sweep(shared), base[1]];
+    return await send(kp, withSweeps);
+  } catch (e) {
+    console.error('[lock] with sweeps failed, retrying plain:', e.message);
+    return send(kp, base);
+  }
+}
+
+module.exports.uploadMetadata = uploadMetadata;
+module.exports.buildLaunch = buildLaunch;
+module.exports.submitSigned = submitSigned;
+module.exports.lockFees = lockFees;

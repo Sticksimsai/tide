@@ -16,15 +16,15 @@ Every trade, drip and fee claim is stored and shown on the coin's page with its 
 
 Price candles come from the beat's own price checks, so a chart fills in from the moment a coin goes live. They're kept in memory and start fresh after a restart.
 
-## Flow
+## Launch flow
 
-1. The creator launches on pump.fun, then enters the coin mint and pair mint on `/use`. Tide makes a new wallet for that coin. The key is stored AES-256-GCM encrypted with `MASTER_KEY`.
-2. On pump.fun, the creator sets fee sharing to that wallet at 100% and locks it (admin revoked).
-3. The lock watcher reads the coin's `sharing_config` PDA (pump fees program). When the share is 100% and locked, the coin goes live. If several people register the same mint, only the wallet that was actually locked goes live.
-4. The claimer calls the permissionless `distribute_creator_fees` through `@pump-fun/pump-sdk` (sweep + distribute) every minute. It measures the SOL received and splits it into `beat_bucket` and `pair_bucket`.
-5. The beat and drip loops spend only from their own bucket. `GAS_RESERVE_LAMPORTS` always stays in the wallet.
-
-Drips skip any holder whose owner is off-curve (the bonding curve, AMM pools, lockers), the coin's own wallet, and holders under 0.05% of supply. They go to at most 150 holders, largest first. Creating new token accounts costs rent, so it's capped at 30% of a drip by dropping the smallest holders. If part of a drip fails, the leftover tokens are added to the next one.
+1. On `/launch` the creator connects a wallet and fills in the image, name, ticker, links, the pair token for holders and an optional first buy (0.1, 0.5 or 1 SOL).
+2. The server uploads the image and metadata to pump.fun's IPFS and makes a new coin wallet, whose key is stored encrypted with `MASTER_KEY`. It then builds two transactions:
+   - **Launch:** `create_v2` on pump.fun with the coin wallet as the coin's creator, plus the first buy. The new mint key signs here.
+   - **Fund:** 0.02 SOL from the creator to the coin wallet, so it can pay for the lock and its first fee claims.
+3. The creator approves both in one wallet popup, and the server sends them.
+4. The coin wallet then sends the lock: it creates the coin's fee-sharing config and sets 100% of creator fees to itself. pump.fun lets that split be set only once, so it's locked for good. The coin goes live as soon as the lock is seen on-chain.
+5. Every minute, fees are pulled in through the permissionless `distribute_creator_fees` and split 50/50 into the beat and the pair.
 
 ## Run
 
