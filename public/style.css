@@ -153,3 +153,72 @@ textarea:focus { border-color: var(--dimmer); }
 .row.hrow { grid-template-columns: 94px 66px 1fr 92px; }
 .row .tk { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 a.row:hover { background: #121316; }
+
+/* how it works */
+.how { max-width: 1180px; }
+.eyebrow { color: var(--dim); font-size: 12px; letter-spacing: 0.04em; }
+.how-hero h1 { font-size: clamp(42px, 6vw, 76px); line-height: 1; margin: 14px 0 20px; }
+.how-hero .lede { font-size: 17px; max-width: 640px; }
+.how-nums { display: flex; gap: 56px; margin: 34px 0 10px; flex-wrap: wrap; }
+.how-nums b { display: block; font: 500 40px/1 var(--mono); letter-spacing: -0.02em; }
+.how-nums b small { font-size: 14px; color: var(--dim); margin-left: 3px; }
+.how-nums span { color: var(--dim); font-size: 12px; }
+.how-sec { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: center; padding: 64px 0; border-top: 1px solid var(--line); }
+.how-sec.flip .how-txt { order: 2; }
+.how-sec h2, .how-rules h2, .how-faq h2, .how-cta h2 { font: 500 30px/1.15 var(--sans); letter-spacing: -0.02em; margin: 10px 0 14px; }
+.how-txt p { color: #c3c6cc; font-size: 15px; line-height: 1.6; }
+.how-txt p.dim { color: var(--dim); font-size: 13px; }
+.step { color: var(--dim); font-size: 12px; }
+canvas.scene { width: 100%; height: 320px; display: block; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; }
+ul.ticks { list-style: none; padding: 0; margin: 14px 0; }
+ul.ticks li { position: relative; padding-left: 20px; margin: 8px 0; color: #c3c6cc; font-size: 14px; }
+ul.ticks li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 8px; height: 2px; background: var(--pair); }
+ul.moves { list-style: none; padding: 0; margin: 14px 0; }
+ul.moves li { display: flex; gap: 14px; margin: 12px 0; color: #c3c6cc; font-size: 14px; line-height: 1.5; }
+ul.moves .m { font: 16px var(--mono); width: 18px; text-align: center; color: var(--fg); }
+.how-rules, .how-faq, .how-cta { padding: 56px 0; border-top: 1px solid var(--line); }
+table.rules { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.rules td { padding: 11px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.rules td:first-child { color: var(--dim); width: 220px; }
+.how-faq details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.how-faq summary { cursor: pointer; font-size: 15px; list-style: none; display: flex; justify-content: space-between; }
+.how-faq summary::after { content: '+'; color: var(--dim); font-family: var(--mono); }
+.how-faq details[open] summary::after { content: '−'; }
+.how-faq details p { color: #b8bbc1; font-size: 14px; line-height: 1.6; max-width: 760px; margin: 10px 0 2px; }
+.how-cta { text-align: left; }
+@media (max-width: 900px) {
+  .how-sec { grid-template-columns: 1fr; gap: 22px; padding: 40px 0; }
+  .how-sec.flip .how-txt { order: 0; }
+  canvas.scene { height: 280px; }
+  .how-nums { gap: 28px; }
+  table.rules td:first-child { width: 130px; }
+}
+
+/* how-it-works popup */
+.hiw-back { position: fixed; inset: 0; background: rgba(5, 5, 6, 0.72); display: grid; place-items: center; z-index: 50; padding: 16px; animation: fadein .25s ease; }
+.hiw { width: min(760px, 100%); background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; animation: rise .3s ease; }
+.hiw canvas { width: 100%; height: 300px; display: block; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.hiw .body { padding: 18px 22px 20px; }
+.hiw .top { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font: 12px var(--mono); }
+.hiw .x { background: transparent; border: 0; color: var(--dim); font-size: 20px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+.hiw .x:hover { color: var(--fg); }
+.hiw h3 { font: 500 22px/1.2 var(--sans); margin: 8px 0 6px; letter-spacing: -0.01em; }
+.hiw p { color: #b8bbc1; margin: 0; font-size: 14px; line-height: 1.55; min-height: 44px; }
+.hiw .nav { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.hiw .dots { display: flex; gap: 6px; margin-right: auto; }
+.hiw .dots span { width: 22px; height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; position: relative; cursor: pointer; }
+.hiw .dots span.done { background: var(--fg); }
+.hiw .dots span i { position: absolute; inset: 0; background: var(--fg); transform-origin: left; transform: scaleX(0); }
+.hiw .btn { margin-top: 0; padding: 9px 14px; }
+.hiw .btn.ghost { padding: 9px 14px; }
+.hiw a.more { color: var(--dim); font-size: 12px; text-decoration: underline; }
+.hiw-open { position: fixed; right: 18px; bottom: 58px; z-index: 40; background: var(--bg-2); border: 1px solid var(--line-2); color: var(--fg); border-radius: 20px; font: 12px var(--sans); padding: 8px 13px; cursor: pointer; }
+.hiw-open:hover { border-color: var(--dimmer); }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+@media (max-width: 600px) { .hiw canvas { height: 240px; } .hiw h3 { font-size: 19px; } }
+
+/* animated logo: the bars ripple like a rolling wave */
+.tidelogo rect { transform-box: fill-box; transform-origin: 50% 100%; animation: tidewave 1.6s ease-in-out infinite; }
+@keyframes tidewave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.6); } }
+@media (prefers-reduced-motion: reduce) { .tidelogo rect { animation: none; } }

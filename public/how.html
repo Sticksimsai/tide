@@ -5,19 +5,112 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.svg">
 </head><body>
-<main class="page narrow">
-  <h1>How it works</h1>
-  <p class="lede">Like a tide, fees come in and half goes back out. Launch your coin on Tide and it goes out on pump.fun with 100% of its creator fees locked to a wallet that belongs only to that coin. Every minute, Tide pulls the fees in and splits them in half.</p>
-  <div class="split2" style="margin-top:28px">
-    <div><h3 class="beat">The beat · 50%</h3><p>Market making on your coin. <b>▲ Support</b> buys when the price is 4% under its moving average. <b>▼ Trim</b> sells a slice back into SOL when it's 8% over, which refills the beat. <b>• Pulse</b> is a small buy every minute so a quiet chart still has a heartbeat.</p></div>
-    <div><h3 class="pair">The pair · 50%</h3><p>You choose a token when you launch. Every 15 minutes this half buys it and <b>◆ drips</b> it to your holders in proportion to their bags. Pools, the bonding curve and dust wallets are skipped.</p></div>
-  </div>
-  <div class="split2">
-    <div><h3>Out in the open</h3><p>Every fee pull, trade and drip shows on the coin's chart and tape, linked to its transaction. The beat never buys and sells back to back to fake volume.</p></div>
-    <div><h3>Locked for good</h3><p>pump.fun lets a coin's fee split be set only once. Tide sets it at launch, so nobody can redirect the fees afterwards, not the creator and not Tide.</p></div>
-  </div>
-  <a class="btn" href="/launch" style="display:inline-block;margin-top:36px">Launch a coin</a>
+<main class="page how">
+  <section class="how-hero">
+    <div class="eyebrow mono">How it works</div>
+    <h1>Fees come in.<br><span class="dim">Half goes back out.</span></h1>
+    <p class="lede">Tide is a pump.fun launchpad where every creator fee works for the coin. Half makes a market on it. The other half buys a token you pick and airdrops it to your holders every 15 minutes. It's locked at launch and runs on its own.</p>
+    <div class="how-nums">
+      <div><b>50%</b><span>to the beat</span></div>
+      <div><b class="pair">50%</b><span>airdropped</span></div>
+      <div><b>15<small>min</small></b><span>between airdrops</span></div>
+      <div><b>1×</b><span>lock, forever</span></div>
+    </div>
+  </section>
+
+  <section class="how-sec">
+    <div class="how-txt">
+      <div class="step mono">01 · Launch</div>
+      <h2>Launch on pump.fun, with the fees locked</h2>
+      <p>Fill in your coin: image, name, ticker, links, the <b class="pair">pair token</b> your holders will receive and an optional first buy. You approve one wallet popup and your coin goes live on pump.fun.</p>
+      <p>The coin's creator is a wallet that belongs to that coin alone. Straight after launch, Tide sets 100% of its creator fees to that wallet. <b>pump.fun only lets a split be set once</b>, so from then on nobody can redirect the fees: not you, and not Tide.</p>
+      <ul class="ticks">
+        <li>Costs ≈ 0.045 SOL plus your first buy</li>
+        <li>0.02 SOL of that starts the coin's wallet, so it can pay its own transaction fees</li>
+        <li>Your first buy lands in the same transaction as the launch</li>
+      </ul>
+    </div>
+    <canvas class="scene" data-scene="launch"></canvas>
+  </section>
+
+  <section class="how-sec flip">
+    <div class="how-txt">
+      <div class="step mono">02 · The split</div>
+      <h2>Every trade pays a fee. Every fee splits 50/50.</h2>
+      <p>Each buy and sell on your coin pays pump.fun's creator fee. Every minute, Tide collects it into the coin's wallet and splits it straight down the middle:</p>
+      <ul class="ticks">
+        <li><b>50% to the beat</b>, which trades your coin's chart</li>
+        <li><b class="pair">50% to the airdrop pot</b>, which pays your holders</li>
+      </ul>
+      <p class="dim">Collection keeps working after your coin graduates to PumpSwap, and every fee pull is listed on the coin's page.</p>
+    </div>
+    <canvas class="scene" data-scene="flow"></canvas>
+  </section>
+
+  <section class="how-sec">
+    <div class="how-txt">
+      <div class="step mono">03 · The beat</div>
+      <h2>Market making, not fake volume</h2>
+      <p>The beat watches your coin's price against its moving average and trades with its half of the fees:</p>
+      <ul class="moves">
+        <li><span class="m">▲</span><div><b>Support</b> buys when the price dips 4% under its average.</div></li>
+        <li><span class="m">▼</span><div><b>Trim</b> sells a slice back to SOL when the price runs 8% over it. That refills the beat for the next dip.</div></li>
+        <li><span class="m">•</span><div><b>Pulse</b> makes a small buy every minute while the chart is quiet, so it always has a heartbeat.</div></li>
+      </ul>
+      <p class="dim">It never buys and sells back to back to pad volume. Each trade is real, public and marked on the chart.</p>
+    </div>
+    <canvas class="scene" data-scene="beat"></canvas>
+  </section>
+
+  <section class="how-sec flip">
+    <div class="how-txt">
+      <div class="step mono">04 · The airdrop</div>
+      <h2>Every 15 minutes, holders get paid</h2>
+      <p>The airdrop pot fills as fees come in. On the clock (:00, :15, :30 and :45), every coin on Tide drops at once. The pot buys your <b class="pair">pair token</b> and sends it to your holders, sized by how much of your coin each one holds.</p>
+      <ul class="ticks">
+        <li>Bigger bag, bigger share: it's split pro rata</li>
+        <li>Pools, the bonding curve and wallets under 0.05% of supply are skipped, so only real holders get paid</li>
+        <li>Under 0.05 SOL in the pot? It rolls over to the next drop instead of being eaten by fees</li>
+      </ul>
+    </div>
+    <canvas class="scene" data-scene="drop"></canvas>
+  </section>
+
+  <section class="how-rules">
+    <h2>The rules, in one place</h2>
+    <table class="rules mono">
+      <tr><td>Split</td><td>50% beat · 50% airdrop, set at launch</td></tr>
+      <tr><td>Fee collection</td><td>Every minute, on the bonding curve and after graduation</td></tr>
+      <tr><td>Airdrops</td><td>Every 15 minutes, on the clock, for every coin together</td></tr>
+      <tr><td>Who gets airdropped</td><td>Up to 150 largest holders with at least 0.05% of supply. Pools and the curve are excluded.</td></tr>
+      <tr><td>Minimum drop</td><td>0.05 SOL. Smaller pots roll over to the next drop.</td></tr>
+      <tr><td>Beat: support</td><td>Buys 15% of the beat's SOL when the price is 4% under its average</td></tr>
+      <tr><td>Beat: trim</td><td>Sells 20% of the beat's coins when the price is 8% over its average</td></tr>
+      <tr><td>Beat: pulse</td><td>Buys 3% of the beat's SOL every minute while it's quiet</td></tr>
+      <tr><td>Pair token</td><td>Any token with a swap route (SOL, USDC, a blue chip, a community coin). Fixed at launch.</td></tr>
+      <tr><td>Launch cost</td><td>≈ 0.045 SOL plus your optional first buy</td></tr>
+    </table>
+  </section>
+
+  <section class="how-faq">
+    <h2>Questions</h2>
+    <details><summary>Can the creator or Tide take the fees?</summary><p>No. The fee split is set once at launch, to a wallet that belongs to that coin, and pump.fun doesn't allow it to be changed after that. From then on the fees can only go to the beat and the airdrop pot, and you can check every move on-chain.</p></details>
+    <details><summary>Do holders need to claim anything?</summary><p>No. Airdrops land in holders' wallets automatically every 15 minutes. If a holder doesn't have an account for the pair token yet, Tide creates one as part of the drop.</p></details>
+    <details><summary>Can I change the pair token later?</summary><p>No. It's fixed at launch together with the split, so pick something your holders will be glad to receive.</p></details>
+    <details><summary>What happens when my coin graduates?</summary><p>Nothing changes. Tide keeps collecting creator fees from PumpSwap and the beat keeps trading through Jupiter.</p></details>
+    <details><summary>Why doesn't the beat trade every second?</summary><p>Trading against yourself every second burns fees and makes volume that traders learn to ignore. The beat waits for dips and spikes, so the same fees last longer and do more for the chart.</p></details>
+    <details><summary>Where can I see what happened?</summary><p>Every coin has its own page with a live chart, the beat's trades, airdrops and fees, each linked to its transaction. The homepage shows the totals across every coin.</p></details>
+  </section>
+
+  <section class="how-cta">
+    <h2>Ready when you are.</h2>
+    <a class="btn" href="/launch" style="display:inline-block;margin-top:14px">Launch a coin</a>
+  </section>
 </main>
 <script src="/common.js"></script>
-<script>chrome('how');</script>
+<script src="/scenes.js"></script>
+<script>
+chrome('how');
+document.querySelectorAll('canvas[data-scene]').forEach((c) => mountScene(c, c.dataset.scene));
+</script>
 </body></html>
