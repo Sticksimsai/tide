@@ -306,22 +306,20 @@ async function submitSigned(txsB64, expect) {
   for (const b of txsB64) {
     const tx = VersionedTransaction.deserialize(Buffer.from(b, 'base64'));
     if (tx.message.staticAccountKeys[0].toBase58() !== expect.user) throw new Error('Signed by a different wallet');
-    // Check against 'confirmed' state: a launch after a swap needs the swap's token account, which
-    // 'finalized' (the default) won't show for ~15s. Retry briefly in case the RPC node lags.
-    let sig, last;
-    for (let i = 0; i < 8 && !sig; i++) {
-      try { sig = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3, preflightCommitment: 'confirmed' }); }
-      catch (e) {
-        last = e;
-        const lagging = sigs.length > 0 && /6010|0x177a|AccountTypeNotSupported|AccountNotFound|insufficient/i.test(String(e.message));
-        if (!lagging) throw e;
-        await new Promise((r) => setTimeout(r, 2500));
-      }
-    }
-    if (!sig) throw new Error(`Your swap went through (${sigs[0]}), but the launch couldn't use it yet. Press Launch again: you now hold the pair token, so no swap is needed. ${String(last && last.message).slice(0, 120)}`);
+    // Sent straight to the network without a dry run: the RPC node's dry run can lag a few seconds
+    // behind and wrongly reject a fresh transaction ("Blockhash not found"), or miss the step before it.
+    const sig = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 5 });
     const bh = await conn.getLatestBlockhash();
-    const res = await conn.confirmTransaction({ signature: sig, ...bh }, 'confirmed');
-    if (res.value.err) throw new Error(`Launch transaction failed: ${sig}`);
+    let err = null;
+    try { const res = await conn.confirmTransaction({ signature: sig, ...bh }, 'confirmed'); err = res.value.err; }
+    catch (e) { err = e.message; }
+    if (err) {
+      let logs = '';
+      try { const r = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }); logs = ((r && r.meta && r.meta.logMessages) || []).filter((l) => /Error|failed|frozen|insufficient/i.test(l)).slice(-3).join(' | '); } catch (_) {}
+      console.error('[submit] step', sigs.length + 1, 'failed', sig, JSON.stringify(err), logs);
+      const done = sigs.length ? ` The first ${sigs.length} step${sigs.length > 1 ? 's' : ''} went through, so press Launch again to finish.` : ' Nothing was spent beyond network fees. Press Launch again.';
+      throw new Error(`Launch step ${sigs.length + 1} of ${txsB64.length} did not go through.${done} ${logs.slice(0, 160)}`);
+    }
     sigs.push(sig);
   }
   return sigs;
@@ -403,8 +401,8 @@ async function uploadArweave({ image, signerSecret, meta }) {
   const uri = 'https://arweave.net/' + b.id;
   // arweave.net can take a little while to serve a fresh upload. pump.fun reads the details the moment
   // the coin is created and marks it "Offchain" if they 404, so wait until both resolve there.
-  const ready = await waitServed([imageUrl, uri], 75_000);
-  console.log('[arweave]', ready ? 'served' : 'still not served after 75s', uri);
+  const ready = await waitServed([imageUrl, uri], 8_000);
+  console.log('[arweave]', ready ? 'served' : 'not served yet', uri);
   return { uri, imageUrl };
 }
 async function waitServed(urls, maxMs) {
