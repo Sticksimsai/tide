@@ -62,10 +62,10 @@ function startDashboard(mint, mount) {
     document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}`;
     document.getElementById('d-vol').innerHTML = bigNum(lam(c.beat_volume), 3) + '<small>SOL</small>';
     document.getElementById('d-vol-sub').textContent = `${beats} beat trades · ${fmt(lam(c.beat_bucket), 3)} SOL ready`;
-    document.getElementById('d-drip').innerHTML = `<span class="pair">${bigNum(dripped, 3).replace(/<i>/g, '<i style="color:#2f4d80">')}</span><small>${esc(pairName(c))}</small>`;
+    document.getElementById('d-drip').innerHTML = `<span class="pair">${bigNum(dripped, 3).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>${esc(pairName(c))}</small>`;
     document.getElementById('d-drip-sub').textContent = `${fmt(lam(c.airdropped_sol), 3)} SOL worth · ${c.holders_paid} holder payouts`;
     const pot = lam(c.pair_bucket), min = lam(c.min_drip);
-    document.getElementById('d-bucket').innerHTML = `<span class="pair">${bigNum(pot, 4).replace(/<i>/g, '<i style="color:#2f4d80">')}</span><small>SOL</small>`;
+    document.getElementById('d-bucket').innerHTML = `<span class="pair">${bigNum(pot, 4).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>SOL</small>`;
     document.getElementById('d-bucket-sub').textContent = pot >= min
       ? `buys ${pairName(c)} for holders next drop`
       : `rolls over until it reaches ${fmt(min, 2)} SOL`;

@@ -1,7 +1,7 @@
 // Animated "how it works" scenes, drawn on canvas. Each scene only runs while it is on screen.
 // Usage: mountScene(canvasEl, 'launch' | 'flow' | 'beat' | 'drop')
 (function () {
-  const C = { bg: '#0a0a0b', line: '#1e1f22', line2: '#2a2b2f', fg: '#f2f3f4', dim: '#7c7f86', dimmer: '#4b4d53', up: '#26a57d', down: '#e5484d', pair: '#4c8dff', beat: '#ff7a3d' };
+  const C = { bg: '#0a0a0b', line: '#1e1f22', line2: '#2a2b2f', fg: '#f2f3f4', dim: '#7c7f86', dimmer: '#4b4d53', up: '#26a57d', down: '#e5484d', pair: '#dcf83c', beat: '#ff7a3d' };
   const MONO = '"Geist Mono", ui-monospace, monospace';
   const SANS = 'Geist, system-ui, sans-serif';
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -16,13 +16,20 @@
     ctx.font = `${weight} ${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(s, x, y);
   }
   // The Tide bar-wave mark.
+  // Tide mark: five bars bent into a rolling wave. ~32x26 at s=1.
+  const COLS = [[0, 117], [144, 259], [285, 401], [427, 542], [568, 685]];
   function logo(ctx, x, y, s = 1, t = 0) {
-    const H = [4, 6, 9, 13, 17, 19, 17, 13, 9, 6, 4];
-    H.forEach((v0, i) => {
-      const v = v0 * (0.78 + 0.22 * Math.sin(t * 3.9 - i * 0.55));
-      ctx.fillStyle = i <= 5 ? C.fg : C.pair; ctx.fillRect(x + i * 3 * s, y + (20 - v) * s, 2 * s, v * s);
-    });
+    const k = (32 / 685) * s, ph = 0.42 * Math.sin(t * 2.4);
+    const top = (u) => 105 + 90 * Math.cos(Math.PI * (u - 115) / 480 - ph);
+    ctx.fillStyle = C.pair;
+    for (const [a, b] of COLS) {
+      ctx.beginPath();
+      for (let i = 0; i <= 8; i++) { const u = a + ((b - a) * i) / 8; ctx[i ? 'lineTo' : 'moveTo'](x + u * k, y + (top(u) - 15) * k); }
+      for (let i = 8; i >= 0; i--) { const u = a + ((b - a) * i) / 8; ctx.lineTo(x + u * k, y + (top(u) + 360) * k); }
+      ctx.closePath(); ctx.fill();
+    }
   }
+
 
   // ---------- 1. Launch: form fills, coin goes live on pump.fun, fees lock ----------
   function launch() {
@@ -35,7 +42,7 @@
       const rowGap = (fh - 92) / 4;
       ctx.strokeStyle = C.line2; ctx.lineWidth = 1; rrect(ctx, fx, fy, fw, fh, 10); ctx.stroke();
       text(ctx, 'Launch on Tide', fx + 16, fy + 26, { color: C.fg, font: SANS, size: 13, weight: 500 });
-      const fields = [['Name', 'Moon Moth'], ['Ticker', 'MOTH'], ['Pair for holders', 'USDC'], ['First buy', '0.5 SOL']];
+      const fields = [['Name', 'Tide'], ['Ticker', 'TIDE'], ['Pair for holders', 'USDC'], ['First buy', '0.5 SOL']];
       fields.forEach(([k, v], i) => {
         const yy = fy + 48 + i * rowGap, fh2 = Math.min(22, rowGap - 16);
         text(ctx, k, fx + 16, yy, { size: 10 });
@@ -58,9 +65,9 @@
         ctx.globalAlpha = gp;
         const kx = w * 0.6, kw = w * 0.34, ky = h * 0.18, kh = h * 0.64;
         ctx.strokeStyle = C.line2; rrect(ctx, kx, ky, kw, kh, 10); ctx.stroke();
-        ctx.fillStyle = '#1a2440'; ctx.beginPath(); ctx.arc(kx + 26, ky + 26, 12, 0, 7); ctx.fill();
+        ctx.fillStyle = '#232a0c'; ctx.beginPath(); ctx.arc(kx + 26, ky + 26, 12, 0, 7); ctx.fill();
         ctx.fillStyle = C.pair; ctx.beginPath(); ctx.arc(kx + 26, ky + 26, 6, 0, 7); ctx.fill();
-        text(ctx, '$MOTH', kx + 46, ky + 24, { color: C.fg, size: 12 });
+        text(ctx, '$TIDE', kx + 46, ky + 24, { color: C.fg, size: 12 });
         text(ctx, 'live on pump.fun', kx + 46, ky + 37, { size: 9.5 });
         // bonding curve
         const cp = clamp((p - 0.55) / 0.3, 0, 1);

@@ -25,15 +25,14 @@
     </div>
     <div class="rcol">
       <div class="two">
-        <div><label for="name">Name</label><input type="text" id="name" maxlength="32" placeholder="Moon Moth" autocomplete="off"></div>
-        <div><label for="symbol">Ticker</label><input type="text" id="symbol" maxlength="10" placeholder="MOTH" autocomplete="off"></div>
+        <div><label for="name">Name</label><input type="text" id="name" maxlength="32" placeholder="Tide" autocomplete="off"></div>
+        <div><label for="symbol">Ticker</label><input type="text" id="symbol" maxlength="10" placeholder="TIDE" autocomplete="off"></div>
       </div>
       <label for="desc">Description <span class="dim">(optional)</span></label>
       <textarea id="desc" maxlength="1000" rows="3" placeholder="What's the coin about?"></textarea>
-      <div class="three">
-        <div><label for="x">X</label><input type="text" id="x" placeholder="x.com/yourcoin" autocomplete="off"></div>
-        <div><label for="web">Website</label><input type="text" id="web" placeholder="yourcoin.xyz" autocomplete="off"></div>
-        <div><label for="tg">Telegram</label><input type="text" id="tg" placeholder="t.me/yourcoin" autocomplete="off"></div>
+      <div class="two eq">
+        <div><label for="x">X <span class="dim">(optional)</span></label><input type="text" id="x" placeholder="x.com/LaunchOnTide" autocomplete="off"></div>
+        <div><label for="web">Website <span class="dim">(optional)</span></label><input type="text" id="web" placeholder="launchontide.fun" autocomplete="off"></div>
       </div>
 
       <label for="tq">Pair token your holders receive</label>
@@ -53,10 +52,8 @@
       </div>
 
       <div class="cost mono" id="cost"></div>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:20px">
-        <button type="button" class="btn ghost" id="connect">Connect wallet</button>
-        <button class="btn" id="go" style="margin-top:0">Launch</button>
-      </div>
+      <div class="who mono" id="who"></div>
+      <button class="btn big" id="go">Connect wallet to launch</button>
       <div class="err" id="err"></div>
       <div class="note">The pair token and the 50/50 split are locked at launch and can't be changed later, by you or by Tide.</div>
     </div>
@@ -71,25 +68,25 @@
 <script>
 chrome('launch');
 const $ = (id) => document.getElementById(id);
-let wallet = null, provider = null, imageData = null, devBuy = 0, dryRun = false;
-api('/api/stats').then((s) => { dryRun = s.dryRun; });
-
-function findProvider() {
-  return window.phantom?.solana || window.solflare || window.backpack || (window.solana?.isPhantom ? window.solana : window.solana) || null;
-}
-async function connect() {
-  provider = findProvider();
-  if (!provider) {
-    if (dryRun) { wallet = 'DemoWa11et1111111111111111111111111111111111'; setConnected(); return; }
-    $('err').textContent = 'No Solana wallet found. Install Phantom, Solflare or Backpack.'; return;
+let imageData = null, devBuy = 0;
+const W = () => window.TideWallet;
+const totalCost = () => 0.02 + devBuy + 0.025;
+function refreshButton() {
+  const w = W(), go = $('go');
+  if (!w || !w.address) {
+    go.textContent = 'Connect wallet to launch'; go.classList.add('wallet');
+    $('who').innerHTML = '';
+    return;
   }
-  const r = await provider.connect();
-  wallet = (r?.publicKey || provider.publicKey).toString();
-  setConnected();
+  go.classList.remove('wallet');
+  const sym = ($('symbol').value || 'your coin').toUpperCase();
+  go.textContent = `Launch ${sym === 'YOUR COIN' ? 'your coin' : '$' + sym} · ≈ ${fmt(totalCost(), 3)} SOL`;
+  const bal = w.balance;
+  const low = bal != null && bal < totalCost();
+  $('who').innerHTML = `Launching from <b>${short(w.address)}</b>${bal != null ? ` · <span class="${low ? 'down' : 'pair'}">${fmt(bal, 3)} SOL</span>` : ''}${low ? ` <span class="down">· needs ≈ ${fmt(totalCost(), 3)} SOL</span>` : ''}`;
 }
-function setConnected() { $('connect').textContent = short(wallet); $('connect').classList.add('on'); }
-$('connect').onclick = () => connect().catch((e) => { $('err').textContent = e.message; });
-
+(function waitWallet() { if (window.TideWallet) TideWallet.onChange(refreshButton); else setTimeout(waitWallet, 50); })();
+$('symbol').addEventListener('input', refreshButton);
 $('file').onchange = () => {
   const f = $('file').files[0]; if (!f) return;
   if (f.size > 4 * 1024 * 1024) { $('err').textContent = 'Image must be 4 MB or smaller'; return; }
@@ -127,7 +124,7 @@ $('tq').oninput = () => {
 document.querySelectorAll('#devbuy button').forEach((b) => (b.onclick = () => {
   devBuy = Number(b.dataset.v);
   document.querySelectorAll('#devbuy button').forEach((x) => x.classList.toggle('on', x === b));
-  showCost();
+  showCost(); refreshButton();
 }));
 function showCost() {
   const total = 0.02 + devBuy + 0.025;
@@ -143,14 +140,16 @@ function step(i, err) {
 
 $('f').onsubmit = async (e) => {
   e.preventDefault(); $('err').textContent = '';
+  const w = W();
+  if (!w || !w.address) { w && w.connect(); return; }
   try {
-    if (!wallet) await connect();
-    if (!wallet) return;
     if (!imageData) throw new Error('Add an image');
     if (!$('name').value.trim()) throw new Error('Add a name');
     if (!$('symbol').value.trim()) throw new Error('Add a ticker');
     if (!$('pair').value.trim()) throw new Error('Pick a pair token for your holders');
+    if (w.balance != null && w.balance < totalCost()) throw new Error(`Your wallet has ${fmt(w.balance, 3)} SOL; this launch needs about ${fmt(totalCost(), 3)} SOL`);
   } catch (x) { $('err').textContent = x.message; return; }
+  const wallet = w.address, provider = w.provider;
 
   $('go').disabled = true;
   let i = 0;
@@ -158,7 +157,7 @@ $('f').onsubmit = async (e) => {
     step(i);
     const r = await fetch('/api/launch/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       user: wallet, name: $('name').value, symbol: $('symbol').value, description: $('desc').value,
-      twitter: $('x').value, website: $('web').value, telegram: $('tg').value, pairMint: $('pair').value.trim(), devBuySol: devBuy, image: imageData,
+      twitter: $('x').value, website: $('web').value, pairMint: $('pair').value.trim(), devBuySol: devBuy, image: imageData,
     }) });
     const prep = await r.json();
     if (!r.ok) throw new Error(prep.error);
@@ -177,6 +176,7 @@ $('f').onsubmit = async (e) => {
     if (!s.ok) throw new Error(sub.error);
 
     step(++i);
+    W().refreshBalance();
     setTimeout(() => { location.href = '/coin/' + prep.mint; }, 1800);
   } catch (x) {
     step(i, x.message || 'Something went wrong');

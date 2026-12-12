@@ -26,7 +26,7 @@ function s(mint) {
 const balances = new Map();
 module.exports = {
   SOL,
-  async solBalance(pk) { return balances.get(pk) ?? 30_000_000; },
+  async solBalance(pk) { return pk.startsWith('DemoWa11et') ? 5_000_000_000 : balances.get(pk) ?? 30_000_000; },
   _add(pk, l) { balances.set(pk, (balances.get(pk) ?? 30_000_000) + Number(l)); },
   async mintInfo(mint) {
     return { programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), decimals: mint === SOL ? 9 : 6, supply: 1_000_000_000_000_000n, isSol: mint === SOL };

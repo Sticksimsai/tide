@@ -56,9 +56,9 @@ function startHome(mount) {
     document.getElementById('h-fees-sub').textContent = `${d.coins} coin${d.coins === 1 ? '' : 's'} live · 50% beat · 50% airdrop`;
     document.getElementById('h-vol').innerHTML = bigNum(lam(d.beat_volume), 3) + '<small>SOL</small>';
     document.getElementById('h-vol-sub').textContent = `${d.beat_trades} beat trades · ${fmt(lam(d.beat_ready), 3)} SOL ready`;
-    document.getElementById('h-drop').innerHTML = `<span class="pair">${bigNum(lam(d.airdropped_sol), 3).replace(/<i>/g, '<i style="color:#2f4d80">')}</span><small>SOL</small>`;
+    document.getElementById('h-drop').innerHTML = `<span class="pair">${bigNum(lam(d.airdropped_sol), 3).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>SOL</small>`;
     document.getElementById('h-drop-sub').textContent = `${d.airdrops} airdrops · ${d.holders_paid} holder payouts`;
-    document.getElementById('h-pot').innerHTML = `<span class="pair">${bigNum(lam(d.pot), 4).replace(/<i>/g, '<i style="color:#2f4d80">')}</span><small>SOL</small>`;
+    document.getElementById('h-pot').innerHTML = `<span class="pair">${bigNum(lam(d.pot), 4).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>SOL</small>`;
     document.getElementById('h-pot-sub').textContent = `goes out next drop to ${d.dropping} coin${d.dropping === 1 ? '' : 's'}' holders`;
 
     document.getElementById('h-tape').innerHTML = d.events.slice(0, 28).map((e) => {

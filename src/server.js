@@ -162,6 +162,18 @@ app.post('/api/launch/submit', express.json({ limit: '64kb' }), async (req, res)
 
 const holdersPaid = (events) => events.filter((e) => e.kind === 'drip').reduce((a, e) => a + (parseInt(e.note, 10) || 0), 0);
 
+const balCache = new Map();
+app.get('/api/balance/:addr', async (req, res) => {
+  if (!isKey(req.params.addr)) return res.status(400).json({ error: 'bad address' });
+  const hit = balCache.get(req.params.addr);
+  if (hit && Date.now() - hit.at < 10_000) return res.json({ sol: hit.sol });
+  try {
+    const sol = (await chain.solBalance(req.params.addr)) / 1e9;
+    balCache.set(req.params.addr, { at: Date.now(), sol });
+    res.json({ sol });
+  } catch { res.json({ sol: null }); }
+});
+
 app.get('/api/coins', async (_req, res) => {
   const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' order by fees_in desc, live_at desc limit 200`);
   const vols = await db.q("select project_id, coalesce(sum(lamports),0)::text as v from events where kind in ('support','trim','pulse') group by project_id");
