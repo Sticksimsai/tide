@@ -42,7 +42,7 @@ function chrome(active, { legend = false } = {}) {
         <a href="/coins" class="${active === 'coins' ? 'on' : ''}">Coins</a>
         <a href="/how" class="${active === 'how' ? 'on' : ''}">How it works</a>
       </nav>
-      <span id="pillslot" style="margin-left:auto"><span class="pill" id="mainpill" title="Copy the $TIDE contract address"><img src="/tide-token.png" alt="" width="16" height="16" style="border-radius:4px"><b>$TIDE</b><span class="dim full">44UJ…pump</span><span id="mainpillc">⧉</span></span></span>
+      <span id="pillslot" style="margin-left:auto"><span class="pill soon" id="mainpill"><img src="/tide-token.png" alt="" width="16" height="16" style="border-radius:4px"><b>$TIDE</b><span class="dim full">launching soon</span><span id="mainpillc"></span></span></span>
       <a class="xlink" href="https://x.com/LaunchOnTide" target="_blank" rel="noopener" aria-label="Tide on X">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3zm-1.08 16.2h1.7L7.4 4.73H5.58l11.09 14.47z"/></svg>
         <span>@LaunchOnTide</span></a>
@@ -50,8 +50,8 @@ function chrome(active, { legend = false } = {}) {
     </header>`;
   document.body.prepend(top);
   const mp = document.getElementById('mainpill');
-  let MAIN = '44UJSKZMPFE221ejFb5CDP8CW8hjLPzHyB4PpwKQpump';
-  mp.onclick = () => { navigator.clipboard.writeText(MAIN); document.getElementById('mainpillc').textContent = '✓'; setTimeout(() => { document.getElementById('mainpillc').textContent = '⧉'; }, 1400); };
+  let MAIN = null;
+  mp.onclick = () => { if (!MAIN) return; navigator.clipboard.writeText(MAIN); document.getElementById('mainpillc').textContent = '✓'; setTimeout(() => { document.getElementById('mainpillc').textContent = '⧉'; }, 1400); };
   if (!window.TideWallet) { const s = document.createElement('script'); s.src = '/wallet.js'; document.head.append(s); }
   if (legend) {
     const f = document.createElement('footer');
@@ -69,7 +69,7 @@ function chrome(active, { legend = false } = {}) {
   }
   api('/api/stats').then((s) => {
     document.getElementById('dry').hidden = !s.dryRun;
-    if (s.main) { MAIN = s.main; mp.querySelector('.full').textContent = short(s.main); }
+    if (s.main) { MAIN = s.main; mp.classList.remove('soon'); mp.title = 'Copy the $TIDE contract address'; mp.querySelector('.full').textContent = short(s.main); document.getElementById('mainpillc').textContent = '⧉'; }
     document.getElementById('sitename').textContent = s.site;
     document.title = document.title.replace('Tide', s.site);
   }).catch(() => {});

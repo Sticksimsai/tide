@@ -298,3 +298,5 @@ table.rules td:first-child { color: var(--dim); width: 220px; }
 .charttabs button.on { color: var(--fg); border-color: var(--line-2); background: var(--bg-2); }
 .charttabs .mono { font-size: 11px; margin-left: 6px; }
 .pill img { display: block; }
+.pill.soon { cursor: default; }
+.pill.soon:hover { border-color: var(--line-2); }

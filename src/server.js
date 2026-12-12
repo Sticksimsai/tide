@@ -363,7 +363,7 @@ app.get('/api/stats', async (_req, res) => {
   );
   const [d] = await db.q("select count(*)::int as drips from events where kind='drip'");
   const [b] = await db.q("select count(*)::int as beats, coalesce(sum(lamports),0)::text as beat_volume from events where kind in ('support','trim','pulse')");
-  res.json({ ...s, ...d, ...b, split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, dryRun: cfg.DRY_RUN, site: cfg.SITE_NAME, main: cfg.MAIN_MINT });
+  res.json({ ...s, ...d, ...b, split: { beat: cfg.BEAT_BPS, pair: cfg.PAIR_BPS }, dryRun: cfg.DRY_RUN, site: cfg.SITE_NAME, main: cfg.MAIN_CA_PUBLIC ? cfg.MAIN_MINT : null });
 });
 
 app.get('/coin/:mint', (_req, res) => res.sendFile(path.join(pub, 'coin.html')));
