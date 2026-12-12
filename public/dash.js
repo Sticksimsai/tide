@@ -74,7 +74,7 @@ function startDashboard(mint, mount) {
           <div class="ch-row">
             <button class="ch-ca mono" id="d-ca" title="Copy contract address">${short(c.mint)} <span>⧉</span></button>
             ${ext(m.twitter, 'X', LINK.x)}${ext(m.website, 'Website', LINK.web)}${ext(m.telegram, 'Telegram', LINK.tg)}
-            ${ext('https://pump.fun/coin/' + c.mint, 'pump.fun', '◎')}${ext('https://solscan.io/token/' + c.mint, 'Solscan', '↗')}
+            ${ext('https://pump.fun/coin/' + c.mint, 'pump.fun', '<img src="/pumpfun.png" alt="" width="14" height="14" style="vertical-align:-2px">')}${ext('https://solscan.io/token/' + c.mint, 'Solscan', '↗')}
           </div>
         </div>
       </div>
