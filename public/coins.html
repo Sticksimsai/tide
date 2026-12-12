@@ -41,7 +41,7 @@ function render() {
     const last = c.ticks.at(-1);
     return `<a class="card" href="/coin/${c.mint}">
       <div class="hd">${c.image ? `<img src="${esc(c.image)}" alt="">` : '<span class="ph"></span>'}<span>${esc(c.name || short(c.mint))}</span><span class="tk">$${esc(c.symbol || '')}</span>
-        <span class="mc">${last ? compact(last[1] * PUMP_SUPPLY) + ' SOL' : '—'}</span></div>
+        <span class="mc">${last ? mcap(last[1]) : '—'}</span></div>
       <canvas data-m="${c.mint}"></canvas>
       <div class="ft"><span>${fmt(lam(c.beat_volume), 2)} SOL by the beat</span><span>${fmt(lam(c.fees_in), 2)} SOL fees</span><span class="pair">◆ ${esc(pairName(c))} to holders</span></div>
     </a>`;

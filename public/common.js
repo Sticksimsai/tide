@@ -1,6 +1,13 @@
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const KNOWN = { [SOL_MINT]: 'SOL', EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'USDC', Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'USDT' };
 const PUMP_SUPPLY = 1e9; // pump.fun coins: market cap in SOL = price × 1B
+// Market caps are shown in dollars, from the live SOL price.
+let SOL_USD = null;
+fetch('/api/solusd').then((r) => r.json()).then((j) => { SOL_USD = j.usd; }).catch(() => {});
+const mcap = (solPerCoin) => {
+  const sol = solPerCoin * PUMP_SUPPLY;
+  return SOL_USD ? '$' + compact(sol * SOL_USD) : compact(sol) + ' SOL';
+};
 
 const api = (p) => fetch(p).then((r) => (r.ok ? r.json() : Promise.reject(r)));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -189,7 +196,8 @@ function drawChart(canvas, ticks, events, ms) {
   const lastC = cs[cs.length - 1];
   const ly = y(lastC.c);
   ctx.textAlign = 'left'; ctx.fillStyle = COL.fg; ctx.font = '11px Geist Mono, monospace';
-  ctx.fillText(compact(lastC.c * PUMP_SUPPLY) + ' SOL', xOf(cs.length - 1) + 10, ly + 4);
+  ctx.fillText(mcap(lastC.c), xOf(cs.length - 1) + 10, ly + 4);
+  ctx.fillStyle = COL.dim; ctx.font = '10px Geist Mono, monospace'; ctx.fillText('mcap', xOf(cs.length - 1) + 10, ly + 17);
 }
 
 // Mini chart for the coins grid.

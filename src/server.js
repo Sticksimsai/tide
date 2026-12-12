@@ -59,7 +59,7 @@ app.get('/api/tokens', async (req, res) => {
 });
 
 const isKey = (s) => { try { return new PublicKey(s).toBase58() === s; } catch { return false; } };
-const PUBLIC_COLS = `id, mint, pair_mint, pair_decimals, quote_mint, quote_decimals, pair_symbol, wallet, name, symbol, image, status, created_at, live_at,
+const PUBLIC_COLS = `id, mint, uri, pair_mint, pair_decimals, quote_mint, quote_decimals, pair_symbol, wallet, name, symbol, image, status, created_at, live_at,
   fees_in::text, beat_bucket::text, pair_bucket::text, beat_tokens::text, pair_bought::text, pair_dripped::text,
   last_drip_at`;
 
@@ -209,6 +209,43 @@ app.get('/api/balance/:addr', async (req, res) => {
   } catch { res.json({ sol: null }); }
 });
 
+// SOL price in USD, for market caps in dollars.
+let solUsd = { at: 0, usd: null };
+async function getSolUsd() {
+  if (cfg.DRY_RUN) return 150;
+  if (Date.now() - solUsd.at < 60_000 && solUsd.usd) return solUsd.usd;
+  try {
+    const r = await fetch('https://lite-api.jup.ag/price/v3?ids=' + chain.SOL);
+    const j = await r.json();
+    const usd = Number(j[chain.SOL]?.usdPrice);
+    if (usd > 0) solUsd = { at: Date.now(), usd };
+  } catch {}
+  return solUsd.usd;
+}
+app.get('/api/solusd', async (_req, res) => res.json({ usd: await getSolUsd() }));
+
+// Links from a coin's metadata JSON (Arweave, IPFS or self-hosted), cached.
+const metaCache = new Map();
+async function coinMeta(p) {
+  if (!p.uri) return {};
+  const hit = metaCache.get(p.uri);
+  if (hit && Date.now() - hit.at < 30 * 60_000) return hit.m;
+  let m = {};
+  try {
+    const self = /\/m\/([\w-]+)\.json$/.exec(p.uri);
+    if (self) { const [r] = await db.q('select meta from media where id=$1', [self[1]]); if (r) m = JSON.parse(r.meta); }
+    else if (!cfg.DRY_RUN) m = await (await fetch(p.uri, { signal: AbortSignal.timeout(4000) })).json();
+  } catch {}
+  const pick = { description: m.description || '', twitter: m.twitter || '', website: m.website || '', telegram: m.telegram || '' };
+  metaCache.set(p.uri, { at: Date.now(), m: pick });
+  return pick;
+}
+// Name and icon of a coin's pair token.
+async function tokenInfo(mint) {
+  try { const l = await jupTokens('/tokens/v2/search?query=' + mint); const t = l.find((x) => x.mint === mint); if (t) return t; } catch {}
+  return { mint, symbol: mint === chain.SOL ? 'SOL' : null, name: null, icon: null };
+}
+
 app.get('/api/quotes', async (req, res) => {
   try {
     if (req.query.mint) return res.json(await chain.resolveQuote(String(req.query.mint)));
@@ -238,6 +275,7 @@ app.get('/api/coin/:mint', async (req, res) => {
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
   res.json({
     ...p, ...(await solView(p)), events, ticks: await engine.getTicks(p.id),
+    meta: await coinMeta(p), pair_token: await tokenInfo(p.pair_mint), sol_usd: await getSolUsd(),
     beat_volume: v.v,
     holders_paid: holdersPaid(allDrips.map((d) => ({ ...d, kind: 'drip' }))),
     next_drip_at: engine.nextDropAt(),

@@ -7,6 +7,7 @@ const ROW = {
 
 function dashboardHTML() {
   return `
+  <section class="coinhead" id="d-head"></section>
   <section class="stats">
     <div class="stat"><div class="lbl">Creator fees</div><div class="big" id="d-fees">0</div><div class="sub" id="d-fees-sub"></div></div>
     <div class="stat"><div class="lbl">Volume by the beat</div><div class="big" id="d-vol">0</div><div class="sub" id="d-vol-sub"></div></div>
@@ -52,9 +53,44 @@ function startDashboard(mint, mount) {
     segs.forEach((sg, i) => sg.classList.toggle('on', done >= (i + 1) / segs.length || i === 0));
   }
 
+  const LINK = {
+    x: '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3zm-1.08 16.2h1.7L7.4 4.73H5.58l11.09 14.47z"/></svg>',
+    web: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg>',
+    tg: '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M21.5 4.2 2.9 11.4c-1 .4-1 1.7 0 2l4.6 1.5 1.8 5.5c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6l3.2-15.4c.2-.9-.7-1.7-1.5-1.3zM9.9 14.6l-.4 3.6-1.3-4 9.3-6.6-7.6 7z"/></svg>',
+  };
+  let headDone = false;
+  function renderHead(c) {
+    if (headDone) return;
+    headDone = true;
+    const m = c.meta || {}, pt = c.pair_token || {};
+    const ext = (href, label, icon) => href ? `<a class="hl" href="${esc(href)}" target="_blank" rel="noopener" title="${label}">${icon}<span>${label}</span></a>` : '';
+    const pairIcon = pt.icon ? `<img src="${esc(pt.icon)}" alt="" width="20" height="20">` : `<span class="ph">${esc((pairName(c) || '?')[0])}</span>`;
+    document.getElementById('d-head').innerHTML = `
+      <div class="ch-main">
+        ${c.image ? `<img class="ch-img" src="${esc(c.image)}" alt="">` : `<span class="ch-img ph">${esc((c.symbol || '?')[0])}</span>`}
+        <div class="ch-id">
+          <div class="ch-name"><b>${esc(c.name || short(c.mint))}</b><span class="ch-tk">$${esc(c.symbol || '')}</span></div>
+          <div class="ch-row">
+            <button class="ch-ca mono" id="d-ca" title="Copy contract address">${short(c.mint)} <span>⧉</span></button>
+            ${ext(m.twitter, 'X', LINK.x)}${ext(m.website, 'Website', LINK.web)}${ext(m.telegram, 'Telegram', LINK.tg)}
+            ${ext('https://pump.fun/coin/' + c.mint, 'pump.fun', '◎')}${ext('https://solscan.io/token/' + c.mint, 'Solscan', '↗')}
+          </div>
+        </div>
+      </div>
+      <div class="ch-pair">
+        <span class="dim">${c.paired ? 'Paired with' : 'Holders get'}</span>
+        <a class="ch-pt" href="https://solscan.io/token/${esc(c.pair_mint)}" target="_blank" rel="noopener">${pairIcon}<b>${esc(pt.symbol || pairName(c))}</b><span class="dim">${esc(pt.name || '')}</span></a>
+        <span class="mono dim ch-note">${c.paired ? 'trades against it on pump.fun · airdropped every 15 min' : 'airdropped every 15 min'}</span>
+      </div>`;
+    const ca = document.getElementById('d-ca');
+    ca.onclick = () => { navigator.clipboard.writeText(c.mint); ca.innerHTML = 'Copied <span>✓</span>'; setTimeout(() => { ca.innerHTML = short(c.mint) + ' <span>⧉</span>'; }, 1400); };
+  }
+
   async function load() {
     try { data = await api('/api/coin/' + mint); } catch { mount.innerHTML = '<p class="page dim">Coin not found.</p>'; return; }
     const c = data;
+    if (c.sol_usd) SOL_USD = c.sol_usd;
+    renderHead(c);
     const isSol = c.pair_mint === SOL_MINT;
     const dripped = Number(c.pair_dripped) / 10 ** (isSol ? 9 : c.pair_decimals);
     const beats = c.events.filter((e) => ['support', 'trim', 'pulse'].includes(e.kind)).length;
@@ -81,7 +117,7 @@ function startDashboard(mint, mount) {
       let amt = '';
       if (e.kind === 'drip') amt = `<span class="pair">${esc(e.note)}</span>`;
       else if (e.lamports) amt = `<span class="${cls}">${sign < 0 ? '−' : '+'}${fmt(lam(e.lamports), 3)} SOL</span>`;
-      const mc = e.price ? '' + compact(e.price * PUMP_SUPPLY) : '';
+      const mc = e.price ? mcap(e.price) : '';
       const link = e.sig && !e.sig.startsWith('sim') ? `https://solscan.io/tx/${e.sig}` : null;
       const id = e.at + e.kind;
       return `<div class="row ${ours ? 'ours' : ''} ${seen && !seen.has(id) ? 'fresh' : ''}" ${link ? `onclick="window.open('${link}')" style="cursor:pointer"` : ''}>
