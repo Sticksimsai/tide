@@ -61,9 +61,12 @@ async function init() {
   await pool.query(`create index if not exists ticks_project_at on ticks(project_id, at)`);
   await pool.query(`create table if not exists settings (k text primary key, v text not null)`);
   // Columns added after the first deploy.
-  for (const col of ['creator text', 'uri text', 'quote_mint text', 'quote_program text', 'quote_decimals int', 'pair_symbol text']) {
+  for (const col of ['creator text', 'uri text', 'quote_mint text', 'quote_program text', 'quote_decimals int', 'pair_symbol text', 'hidden boolean not null default false']) {
     await pool.query(`alter table projects add column if not exists ${col}`);
   }
+  // Coins taken off the site (they keep running; only the listings skip them).
+  const cfg = require('./config');
+  for (const m of cfg.HIDDEN_MINTS) await pool.query('update projects set hidden=true where mint=$1', [m]);
 }
 
 const q = (text, params) => pool.query(text, params).then((r) => r.rows);

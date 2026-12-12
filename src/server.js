@@ -285,7 +285,7 @@ app.get('/api/quotes', async (req, res) => {
 });
 
 app.get('/api/coins', async (_req, res) => {
-  const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' order by fees_in desc, live_at desc limit 200`);
+  const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' and hidden=false order by fees_in desc, live_at desc limit 200`);
   const vols = await db.q("select project_id, coalesce(sum(lamports),0)::text as v from events where kind in ('support','trim','pulse') group by project_id");
   const vm = new Map(vols.map((v) => [v.project_id, v.v]));
   res.json(await Promise.all(rows.map(async (c) => ({ ...c, ...(await solView(c)), beat_volume: vm.get(c.id) || '0', ticks: await engine.getTicks(c.id, 240) }))));
@@ -299,12 +299,12 @@ app.get('/api/main', async (_req, res) => {
 app.get('/api/featured', async (_req, res) => {
   const [p] = cfg.FEATURED_MINT
     ? [{ mint: cfg.FEATURED_MINT }]
-    : await db.q("select mint from projects where status='live' order by fees_in desc limit 1");
+    : await db.q("select mint from projects where status='live' and hidden=false order by fees_in desc limit 1");
   res.json({ mint: p ? p.mint : null });
 });
 
 app.get('/api/coin/:mint', async (req, res) => {
-  const [p] = await db.q(`select ${PUBLIC_COLS} from projects where mint=$1 order by (status='live') desc, id desc limit 1`, [req.params.mint]);
+  const [p] = await db.q(`select ${PUBLIC_COLS} from projects where mint=$1 and hidden=false order by (status='live') desc, id desc limit 1`, [req.params.mint]);
   if (!p) return res.status(404).json({ error: 'not found' });
   // Tide's own activity, plus the latest market trades, newest first.
   const own = await db.q("select kind, lamports::text, tokens::text, price, sig, note, at from events where project_id=$1 and kind not in ('buy','sell') order by id desc limit 300", [p.id]);
@@ -337,7 +337,7 @@ async function airdroppedSol(projectId) {
 
 // Platform totals across every coin, for the home dashboard.
 app.get('/api/overview', async (_req, res) => {
-  const live = await db.q(`select ${PUBLIC_COLS} from projects where status='live'`);
+  const live = await db.q(`select ${PUBLIC_COLS} from projects where status='live' and hidden=false`);
   let fees = 0n, pot = 0n, beatReady = 0n, dropping = 0;
   for (const c of live) {
     const v = await solView(c);
@@ -349,7 +349,7 @@ app.get('/api/overview', async (_req, res) => {
   const drips = await db.q("select note from events where kind='drip'");
   const events = await db.q(
     `select e.kind, e.lamports::text, e.tokens::text, e.price, e.sig, e.note, e.at, p.mint, p.symbol, p.pair_mint
-     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') order by e.id desc limit 400`,
+     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') and p.hidden=false order by e.id desc limit 400`,
   );
   res.json({
     ...t, beat_volume: v.v, beat_trades: v.n, airdropped_sol: await airdroppedSol(null),
@@ -362,13 +362,13 @@ app.get('/api/overview', async (_req, res) => {
 app.get('/api/feed', async (_req, res) => {
   res.json(await db.q(
     `select e.kind, e.lamports::text, e.tokens::text, e.sig, e.note, e.at, p.mint, p.symbol
-     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') order by e.id desc limit 60`,
+     from events e join projects p on p.id=e.project_id where e.kind not in ('buy','sell') and p.hidden=false order by e.id desc limit 60`,
   ));
 });
 
 app.get('/api/stats', async (_req, res) => {
   const [s] = await db.q(
-    "select count(*)::int as coins, coalesce(sum(fees_in),0)::text as fees from projects where status='live'",
+    "select count(*)::int as coins, coalesce(sum(fees_in),0)::text as fees from projects where status='live' and hidden=false",
   );
   const [d] = await db.q("select count(*)::int as drips from events where kind='drip'");
   const [b] = await db.q("select count(*)::int as beats, coalesce(sum(lamports),0)::text as beat_volume from events where kind in ('support','trim','pulse')");

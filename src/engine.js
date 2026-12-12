@@ -287,7 +287,7 @@ async function tradesTick() {
         const price = Number(lamports) / 1e9 / (Number(t.tokens) / 1e6);
         await db.q('insert into events(project_id,kind,lamports,tokens,price,sig,note,at) values($1,$2,$3,$4,$5,$6,$7,$8)',
           [p.id, t.side, String(lamports), String(t.tokens), price, t.sig, t.trader, new Date(t.at * 1000).toISOString()]);
-        if (price > 0) pushTick(p.id, price);
+        if (price > 0 && Date.now() / 1000 - t.at < 90) pushTick(p.id, price); // not for back-filled trades
       }
       if (last && last !== lastSeen.get(p.id)) {
         lastSeen.set(p.id, last);
