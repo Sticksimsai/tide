@@ -224,10 +224,10 @@ async function uploadMetadata({ image, mime, name, symbol, description, twitter,
 //  A: create the coin on pump.fun with the coin wallet as creator (+ optional first buy)
 //  F: send the coin wallet 0.02 SOL so it can lock the fee split and pay its first claims
 // The new mint key signs A here; the creator's wallet adds its signature in the browser.
-async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports, quoteMint, devBuyQuote, buyAfterSwap }) {
+async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports, quoteMint, devBuyQuote, buyAfterSwap, mintSecret }) {
   const userPk = new PublicKey(user);
   const coinPk = new PublicKey(coinWallet);
-  const mint = Keypair.generate();
+  const mint = mintSecret ? Keypair.fromSecretKey(mintSecret) : Keypair.generate();
   let ixs, prepIxs = [], skipBuySim = !!buyAfterSwap;
   if (quoteMint && quoteMint !== SOL) {
     // Paired coin: the curve is quoted in the pair token; the first buy is paid in it.

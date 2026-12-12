@@ -1,6 +1,6 @@
 const path = require('path');
 const express = require('express');
-const { PublicKey } = require('@solana/web3.js');
+const { PublicKey, Keypair } = require('@solana/web3.js');
 const cfg = require('./config');
 const db = require('./db');
 const vault = require('./vault');
@@ -147,7 +147,10 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       }
     }
     vault.newWallet(); // fails fast if MASTER_KEY is not set
-    const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website) };
+    // The coin's address is chosen now so its website can be locked to its own Tide page.
+    const mintKp = Keypair.generate();
+    const siteBase = (cfg.PUBLIC_URL || `https://${req.get('host')}`).replace(/\/$/, '');
+    const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: `${siteBase}/coin/${mintKp.publicKey.toBase58()}` };
     let uri, imageUrl = null;
     try {
       // pump.fun no longer takes anonymous uploads, so metadata goes to Arweave (permanent, decentralised).
@@ -164,7 +167,7 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
     }
     const w = vault.newWallet();
-    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote, buyAfterSwap: !!swapTx });
+    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote, buyAfterSwap: !!swapTx, mintSecret: mintKp.secretKey });
     await db.q(
       `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status,quote_mint,quote_program,quote_decimals,pair_symbol)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared',$11,$12,$13,$14)`,

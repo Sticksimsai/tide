@@ -44,8 +44,8 @@ module.exports = {
     if (process.env.SIM_IPFS_FAIL === '1') throw new Error('Image upload failed (404)');
     return 'https://ipfs.io/ipfs/sim-' + name.replace(/\W/g, '');
   },
-  async buildLaunch() {
-    const mint = Keypair.generate().publicKey.toBase58();
+  async buildLaunch({ mintSecret } = {}) {
+    const mint = (mintSecret ? Keypair.fromSecretKey(mintSecret) : Keypair.generate()).publicKey.toBase58();
     return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
   },
   async pendingFees() { return { pending: BigInt(Math.floor(Math.random() * 20_000_000)), minimum: 1_000_000n, unit: 'sol' }; },
