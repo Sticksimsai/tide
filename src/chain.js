@@ -254,7 +254,7 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   if (sim.value.err) {
     const logs = (sim.value.logs || []).slice(-8).join(' | ');
     console.error('[launch sim]', JSON.stringify(sim.value.err), logs);
-    if (/insufficient|InsufficientFunds|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) throw new Error('Not enough SOL in your wallet for this launch');
+    if (/insufficient|InsufficientFunds|InvalidAccountForFee|AccountNotFound|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) throw new Error('Not enough SOL in your wallet for this launch');
     throw new Error('Launch check failed on-chain: ' + JSON.stringify(sim.value.err));
   }
   console.log('[launch sim] ok,', sim.value.unitsConsumed, 'CU,', size, 'bytes');

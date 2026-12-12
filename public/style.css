@@ -228,7 +228,7 @@ table.rules td:first-child { color: var(--dim); width: 220px; }
 .pick-sel { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px; font-size: 13px; }
 .pick-sel.on b { font-size: 14px; }
 .picker input[type=text] { background: var(--bg); margin-bottom: 10px; }
-.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 196px; overflow-y: auto; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; max-height: 196px; overflow-y: auto; }
 .tok { display: flex; align-items: center; gap: 7px; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 7px; color: var(--fg); cursor: pointer; font: 12px var(--sans); text-align: left; min-width: 0; }
 .tok b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tok:hover { border-color: var(--dimmer); }
