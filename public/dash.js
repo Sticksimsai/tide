@@ -2,7 +2,7 @@
 const TF = [['5s', 5e3], ['15s', 15e3], ['30s', 30e3], ['1m', 6e4], ['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['All', 0]];
 const ROW = {
   support: ['▲ Support', 'up', 1], pulse: ['• Pulse', 'up', 1], trim: ['▼ Trim', 'down', -1],
-  pair_buy: ['◆ Pair buy', 'pair', 0], drip: ['◆ Airdrop', 'pair', 0], fees: ['Fees in', 'dim', 1], lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'dim', 0],
+  pair_buy: ['◆ Pair buy', 'pair', 0], drip: ['◆ Airdrop', 'pair', 0], fees: ['Fees in', 'dim', 1], lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'dim', 0], gas: ['Gas top-up', 'dim', 1],
 };
 
 function dashboardHTML() {
@@ -59,15 +59,15 @@ function startDashboard(mint, mount) {
     const dripped = Number(c.pair_dripped) / 10 ** (isSol ? 9 : c.pair_decimals);
     const beats = c.events.filter((e) => ['support', 'trim', 'pulse'].includes(e.kind)).length;
     document.getElementById('d-fees').innerHTML = bigNum(lam(c.fees_in)) + '<small>SOL</small>';
-    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}`;
+    document.getElementById('d-fees-sub').textContent = `${c.status === 'live' ? '● live' : c.status === 'locking' ? 'locking fees…' : 'not launched'} · $${c.symbol || ''}${c.paired ? ' · paired with ' + pairName(c) : ''}`;
     document.getElementById('d-vol').innerHTML = bigNum(lam(c.beat_volume), 3) + '<small>SOL</small>';
-    document.getElementById('d-vol-sub').textContent = `${beats} beat trades · ${fmt(lam(c.beat_bucket), 3)} SOL ready`;
+    document.getElementById('d-vol-sub').textContent = `${beats} beat trades · ${fmt(lam(c.beat_bucket_sol ?? c.beat_bucket), 3)} SOL ready`;
     document.getElementById('d-drip').innerHTML = `<span class="pair">${bigNum(dripped, 3).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>${esc(pairName(c))}</small>`;
     document.getElementById('d-drip-sub').textContent = `${fmt(lam(c.airdropped_sol), 3)} SOL worth · ${c.holders_paid} holder payouts`;
-    const pot = lam(c.pair_bucket), min = lam(c.min_drip);
+    const pot = lam(c.pair_bucket_sol ?? c.pair_bucket), min = lam(c.min_drip);
     document.getElementById('d-bucket').innerHTML = `<span class="pair">${bigNum(pot, 4).replace(/<i>/g, '<i style="color:#5e6a1c">')}</span><small>SOL</small>`;
     document.getElementById('d-bucket-sub').textContent = pot >= min
-      ? `buys ${pairName(c)} for holders next drop`
+      ? (c.paired ? `${pairName(c)} for holders next drop` : `buys ${pairName(c)} for holders next drop`)
       : `rolls over until it reaches ${fmt(min, 2)} SOL`;
     document.getElementById('pillslot').innerHTML = `<span class="pill" id="d-pill" title="Copy contract address"><b>$${esc(c.symbol || '')}</b><span class="dim full">${short(c.mint)}</span>⧉</span>`;
     document.getElementById('d-pill').onclick = () => navigator.clipboard.writeText(c.mint);

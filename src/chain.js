@@ -174,7 +174,9 @@ async function airdrop(kp, pairMint, pair, list) {
         const src = spl.getAssociatedTokenAddressSync(mintPk, kp.publicKey, true, pair.programId);
         const dst = spl.getAssociatedTokenAddressSync(mintPk, to, true, pair.programId);
         ixs.push(spl.createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, dst, to, mintPk, pair.programId));
-        ixs.push(spl.createTransferCheckedInstruction(src, mintPk, dst, kp.publicKey, amount, pair.decimals, [], pair.programId));
+        ixs.push(pair.programId.equals(spl.TOKEN_2022_PROGRAM_ID)
+          ? await spl.createTransferCheckedWithTransferHookInstruction(conn, src, mintPk, dst, kp.publicKey, amount, pair.decimals, [], 'confirmed', pair.programId)
+          : spl.createTransferCheckedInstruction(src, mintPk, dst, kp.publicKey, amount, pair.decimals, [], pair.programId));
       }
     }
     try {
@@ -222,12 +224,27 @@ async function uploadMetadata({ image, mime, name, symbol, description, twitter,
 //  A: create the coin on pump.fun with the coin wallet as creator (+ optional first buy)
 //  F: send the coin wallet 0.02 SOL so it can lock the fee split and pay its first claims
 // The new mint key signs A here; the creator's wallet adds its signature in the browser.
-async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports }) {
+async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports, quoteMint, devBuyQuote }) {
   const userPk = new PublicKey(user);
   const coinPk = new PublicKey(coinWallet);
   const mint = Keypair.generate();
   let ixs;
-  if (devBuyLamports > 0) {
+  if (quoteMint && quoteMint !== SOL) {
+    // Paired coin: the curve is quoted in the pair token; the first buy is paid in it.
+    const q = await online.resolveQuoteMint(new PublicKey(quoteMint));
+    ixs = [await pump.PUMP_SDK.createV2Instruction({
+      mint: mint.publicKey, name, symbol, uri, creator: coinPk, user: userPk, mayhemMode: false,
+      quoteMint: q.mint, quoteTokenProgram: q.quoteTokenProgram, pumpQuote: q.pumpQuote ? q.pumpQuote.accounts : undefined,
+    })];
+    if (devBuyQuote && BigInt(devBuyQuote) > 0n) {
+      const T22 = spl.TOKEN_2022_PROGRAM_ID;
+      ixs.push(spl.createAssociatedTokenAccountIdempotentInstruction(userPk, spl.getAssociatedTokenAddressSync(mint.publicKey, userPk, true, T22), userPk, mint.publicKey, T22));
+      ixs.push(await pump.PUMP_SDK.getBuyExactQuoteInV3InstructionRaw({
+        user: userPk, mint: mint.publicKey, spendableQuoteIn: new BN(String(devBuyQuote)), minTokensOut: new BN(1),
+        tokenProgram: T22, quoteMint: q.mint, quoteTokenProgram: q.quoteTokenProgram,
+      }));
+    }
+  } else if (devBuyLamports > 0) {
     const [global, feeConfig] = await Promise.all([online.fetchGlobal(), online.fetchFeeConfig()]);
     const solAmount = new BN(String(devBuyLamports));
     const amount = pump.getBuyTokenAmountFromSolAmount({
@@ -254,7 +271,9 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   if (sim.value.err) {
     const logs = (sim.value.logs || []).slice(-8).join(' | ');
     console.error('[launch sim]', JSON.stringify(sim.value.err), logs);
-    if (/insufficient|InsufficientFunds|InvalidAccountForFee|AccountNotFound|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) throw new Error('Not enough SOL in your wallet for this launch');
+    if (/insufficient|InsufficientFunds|InvalidAccountForFee|AccountNotFound|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) {
+      throw new Error(quoteMint && quoteMint !== SOL && devBuyQuote ? 'Not enough SOL, or not enough of the pair token for your first buy' : 'Not enough SOL in your wallet for this launch');
+    }
     throw new Error('Launch check failed on-chain: ' + JSON.stringify(sim.value.err));
   }
   console.log('[launch sim] ok,', sim.value.unitsConsumed, 'CU,', size, 'bytes');
@@ -279,17 +298,20 @@ async function submitSigned(txsB64, expect) {
 }
 
 // Lock 100% of creator fees to the coin wallet. pump lets a split be set only once.
-async function lockFees(mint, kp) {
+async function lockFees(mint, kp, quote) {
   const mintPk = new PublicKey(mint);
   const shared = pump.feeSharingConfigPda(mintPk);
   const exists = await conn.getAccountInfo(shared);
+  const paired = quote && quote.mint !== SOL;
+  const qm = paired ? new PublicKey(quote.mint) : spl.NATIVE_MINT;
+  const qp = paired ? new PublicKey(quote.program) : spl.TOKEN_PROGRAM_ID;
+  const shares = { authority: kp.publicKey, mint: mintPk, currentShareholders: [kp.publicKey], newShareholders: [{ address: kp.publicKey, shareBps: 10000 }], bondingCurveComplete: false };
   const base = [];
   if (!exists) base.push(await pump.PUMP_SDK.createFeeSharingConfig({ creator: kp.publicKey, mint: mintPk, pool: null }));
-  base.push(await pump.PUMP_SDK.updateFeeShares({
-    authority: kp.publicKey, mint: mintPk, currentShareholders: [kp.publicKey],
-    newShareholders: [{ address: kp.publicKey, shareBps: 10000 }], bondingCurveComplete: false,
-  }));
-  const sweep = (creator) => pump.PUMP_SDK.sweepCreatorFeeInstruction({ payer: kp.publicKey, mint: mintPk, creator, quoteMint: spl.NATIVE_MINT });
+  base.push(paired
+    ? await pump.PUMP_SDK.updateFeeSharesV2({ ...shares, quoteMint: qm, quoteTokenProgram: qp })
+    : await pump.PUMP_SDK.updateFeeShares(shares));
+  const sweep = (creator) => pump.PUMP_SDK.sweepCreatorFeeInstruction({ payer: kp.publicKey, mint: mintPk, creator, quoteMint: qm, quoteTokenProgram: qp });
   // The first buy can leave creator fees on the curve, which must be swept first. Fall back without sweeps.
   try {
     const withSweeps = exists ? [await sweep(shared), ...base] : [await sweep(kp.publicKey), base[0], await sweep(shared), base[1]];
@@ -319,3 +341,102 @@ async function resolveQuote(mint) {
 }
 module.exports.supportedQuotes = supportedQuotes;
 module.exports.resolveQuote = resolveQuote;
+
+// ---------- Metadata on Arweave (keyless: ArDrive Turbo free tier for small files) ----------
+// One permanent uploader wallet (key held encrypted in our DB) uses its free allowance.
+// Images are shrunk to fit; nothing is uploaded once the allowance is used up.
+async function shrinkImage(buf) {
+  const sharp = require('sharp');
+  for (const [size, q] of [[512, 82], [512, 70], [400, 70], [320, 65], [256, 60]]) {
+    const out = await sharp(buf, { animated: false }).resize(size, size, { fit: 'cover' }).webp({ quality: q }).toBuffer();
+    if (out.length <= 90 * 1024) return out;
+  }
+  throw new Error('Image could not be made small enough');
+}
+async function uploadArweave({ image, signerSecret, meta }) {
+  const { TurboFactory } = require('@ardrive/turbo-sdk');
+  const turbo = TurboFactory.authenticated({ privateKey: bs58.encode(signerSecret), token: 'solana' });
+  const img = await shrinkImage(image);
+  const json = (imgUrl) => Buffer.from(JSON.stringify({ ...meta, image: imgUrl }));
+  const need = img.length + json('https://arweave.net/' + 'x'.repeat(43)).length;
+  const { bytesRemaining } = await turbo.getFreeStatus();
+  if (bytesRemaining !== null && bytesRemaining < need) throw new Error('Arweave free allowance used up');
+  const tag = (v) => ({ tags: [{ name: 'Content-Type', value: v }, { name: 'App-Name', value: 'Tide' }] });
+  const a = await turbo.upload({ data: img, dataItemOpts: tag('image/webp') });
+  const imageUrl = 'https://arweave.net/' + a.id;
+  const b = await turbo.upload({ data: json(imageUrl), dataItemOpts: tag('application/json') });
+  return { uri: 'https://arweave.net/' + b.id, imageUrl };
+}
+module.exports.uploadArweave = uploadArweave;
+module.exports.shrinkImage = shrinkImage;
+
+// ---------- Paired coins (curve quoted in the pair token) ----------
+const T22 = spl.TOKEN_2022_PROGRAM_ID;
+async function tokenBal(owner, mint, program) {
+  if (mint === SOL) return BigInt(await conn.getBalance(new PublicKey(owner)));
+  return tokenBalance(owner, mint, new PublicKey(program));
+}
+// Pull creator fees (paid in the quote token) into the coin wallet. Returns quote base units received.
+async function claimFeesQuote(mint, kp, quote) {
+  const qm = new PublicKey(quote.mint), qp = new PublicKey(quote.program);
+  const vault = await online.getCreatorVaultQuoteBalances(pump.feeSharingConfigPda(new PublicKey(mint)), [qm]);
+  const here = vault.find((v) => v.mint.equals(qm));
+  if (!here || BigInt(here.total.toString()) === 0n) return { amount: 0n };
+  const { instructions } = await online.buildDistributeCreatorFeesInstructions(new PublicKey(mint), { quoteMint: qm, quoteTokenProgram: qp, payer: kp.publicKey });
+  const before = await tokenBalance(kp.publicKey.toBase58(), quote.mint, qp);
+  const sig = await send(kp, instructions);
+  const after = await tokenBalance(kp.publicKey.toBase58(), quote.mint, qp);
+  return { amount: after - before, sig };
+}
+// Price in quote base units per whole coin, and whether the curve has graduated.
+async function curveState(mint, quote) {
+  const bc = await online.fetchBondingCurve(mint);
+  const vq = BigInt(bc.virtualQuoteReserves.toString()), vt = BigInt(bc.virtualTokenReserves.toString());
+  return { complete: bc.complete, unitsPerCoin: Number(vq) / (Number(vt) / 1e6) };
+}
+// Trade the coin against its quote token: on the curve while live, through Jupiter after graduation.
+async function swapQuote(kp, mint, quote, side, amount) {
+  const qm = new PublicKey(quote.mint), qp = new PublicKey(quote.program), mintPk = new PublicKey(mint);
+  const { complete } = await curveState(mint, quote);
+  if (complete) {
+    return side === 'buy' ? swap(kp, quote.mint, mint, amount) : swap(kp, mint, quote.mint, amount);
+  }
+  const owner = kp.publicKey.toBase58();
+  const qBefore = await tokenBalance(owner, quote.mint, qp), cBefore = await tokenBalance(owner, mint, T22);
+  let ixs;
+  if (side === 'buy') {
+    const st = await online.fetchBuyState(mintPk, kp.publicKey, T22, qm);
+    ixs = await pump.PUMP_SDK.buyExactQuoteInV3Instructions({
+      bondingCurve: st.bondingCurve, associatedUserAccountInfo: st.associatedUserAccountInfo, mint: mintPk, user: kp.publicKey,
+      amount: new BN(1), quoteAmount: new BN(String(amount)), slippage: 3, tokenProgram: T22, quoteTokenProgram: qp,
+    });
+  } else {
+    const st = await online.fetchSellState(mintPk, kp.publicKey, T22, qm);
+    ixs = await pump.PUMP_SDK.sellV3Instructions({
+      bondingCurve: st.bondingCurve, mint: mintPk, user: kp.publicKey, amount: new BN(String(amount)), quoteAmount: new BN(0),
+      slippage: 3, tokenProgram: T22, quoteTokenProgram: qp,
+    });
+  }
+  const sig = await send(kp, ixs);
+  const qAfter = await tokenBalance(owner, quote.mint, qp), cAfter = await tokenBalance(owner, mint, T22);
+  return side === 'buy'
+    ? { sig, inAmount: qBefore - qAfter, outAmount: cAfter - cBefore }
+    : { sig, inAmount: cBefore - cAfter, outAmount: qAfter - qBefore };
+}
+// Lamports per base unit of a token (for showing everything in SOL). Cached 5 minutes.
+const rateCache = new Map();
+async function lamportsPerUnit(mint, decimals) {
+  if (mint === SOL) return 1;
+  const hit = rateCache.get(mint);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.r;
+  const probe = 10n ** BigInt(Math.max(0, decimals - 1)); // 0.1 of a token
+  const qt = await quote(mint, SOL, String(probe));
+  const r = Number(qt.outAmount) / Number(probe);
+  rateCache.set(mint, { at: Date.now(), r });
+  return r;
+}
+module.exports.claimFeesQuote = claimFeesQuote;
+module.exports.curveState = curveState;
+module.exports.swapQuote = swapQuote;
+module.exports.lamportsPerUnit = lamportsPerUnit;
+module.exports.tokenBal = tokenBal;

@@ -6,7 +6,7 @@ const api = (p) => fetch(p).then((r) => (r.ok ? r.json() : Promise.reject(r)));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const short = (a) => (a ? a.slice(0, 4) + '…' + a.slice(-4) : '');
 const lam = (l) => Number(l || 0) / 1e9;
-const pairName = (c) => KNOWN[c.pair_mint] || short(c.pair_mint);
+const pairName = (c) => KNOWN[c.pair_mint] || c.pair_symbol || short(c.pair_mint);
 
 // "1043.51271" -> bright integer + first decimals, dim tail (the Heartbeat look)
 function bigNum(v, dp = 5, bright = 2) {

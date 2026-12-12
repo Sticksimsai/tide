@@ -59,8 +59,9 @@ async function init() {
       created_at timestamptz not null default now())`);
   await pool.query(`create table if not exists ticks (project_id int not null, at bigint not null, price double precision not null)`);
   await pool.query(`create index if not exists ticks_project_at on ticks(project_id, at)`);
+  await pool.query(`create table if not exists settings (k text primary key, v text not null)`);
   // Columns added after the first deploy.
-  for (const col of ['creator text', 'uri text']) {
+  for (const col of ['creator text', 'uri text', 'quote_mint text', 'quote_program text', 'quote_decimals int', 'pair_symbol text']) {
     await pool.query(`alter table projects add column if not exists ${col}`);
   }
 }

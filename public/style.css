@@ -268,3 +268,6 @@ table.rules td:first-child { color: var(--dim); width: 220px; }
 .launch-who b { color: var(--fg); font-weight: 500; }
 .btn.big { margin-top: 10px; padding: 13px 20px; font-size: 14px; }
 .btn.wallet { background: var(--pair); color: #0a0a0b; }
+
+.tok .pp { font-style: normal; font: 9.5px var(--mono); color: #0a0a0b; background: var(--pair); border-radius: 3px; padding: 1px 4px; margin-left: auto; }
+.pick-how { margin-left: auto; font-size: 11px; text-align: right; max-width: 46%; line-height: 1.4; }

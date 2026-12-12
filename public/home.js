@@ -3,7 +3,7 @@ const HTF = [['15s', 15e3], ['1m', 6e4], ['5m', 3e5], ['15m', 9e5], ['1h', 36e5]
 const HROW = {
   support: ['▲ Support', 'up', 1], pulse: ['• Pulse', 'up', 1], trim: ['▼ Trim', 'down', -1],
   pair_buy: ['◆ Pair', 'pair', 0], drip: ['◆ Airdrop', 'pair', 0], fees: ['Fees in', 'dim', 1],
-  lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'fg', 0],
+  lock: ['Fees locked', 'dim', 0], launch: ['Launched', 'fg', 0], gas: ['Gas top-up', 'dim', 1],
 };
 
 function startHome(mount) {

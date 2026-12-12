@@ -43,7 +43,7 @@
       </div>
       <input type="hidden" id="pair">
 
-      <label>First buy</label>
+      <label id="fblabel">First buy</label>
       <div class="seg" id="devbuy">
         <button type="button" data-v="0" class="on">None</button>
         <button type="button" data-v="0.1">0.1 SOL</button>
@@ -100,16 +100,26 @@ let popular = [];
 const tokIcon = (tk, size = 28) => tk.icon
   ? `<img src="${esc(tk.icon)}" alt="" width="${size}" height="${size}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph',textContent:'${esc((tk.symbol || '?')[0])}'}))">`
   : `<span class="ph">${esc((tk.symbol || '?')[0])}</span>`;
+let currentList = [];
 function renderGrid(list) {
+  currentList = list;
   $('pickgrid').innerHTML = list.length ? list.map((tk, i) => `
     <button type="button" class="tok ${$('pair').value === tk.mint ? 'on' : ''}" data-i="${i}" title="${esc(tk.name)} · ${esc(tk.mint)}">
-      ${tokIcon(tk)}<b>${esc(tk.symbol)}</b>${tk.verified ? '<i class="vf">✓</i>' : ''}
+      ${tokIcon(tk)}<b>${esc(tk.symbol)}</b>${isPaired(tk) ? '<i class="pp" title="Pairs on pump.fun">pair</i>' : tk.verified ? '<i class="vf">✓</i>' : ''}
     </button>`).join('') : '<div class="dim mono" style="font-size:11px">No tokens found</div>';
   $('pickgrid').querySelectorAll('.tok').forEach((b) => (b.onclick = () => choose(list[Number(b.dataset.i)])));
 }
+let pairable = new Set([SOL_MINT]), chosen = null;
+api('/api/quotes').then((l) => { if (Array.isArray(l)) { pairable = new Set(l.map((q) => q.mint)); renderGrid(currentList); if (chosen) choose(chosen); } }).catch(() => {});
+const isPaired = (tk) => tk && tk.mint !== SOL_MINT && pairable.has(tk.mint);
 function choose(tk) {
+  chosen = tk;
   $('pair').value = tk.mint;
-  $('picksel').innerHTML = `${tokIcon(tk, 30)}<div><b>${esc(tk.symbol)}</b> <span class="dim">${esc(tk.name)}</span><div class="mono dim" style="font-size:11px">${esc(tk.mint)}</div></div><span class="pair mono" style="margin-left:auto;font-size:11px">holders get this</span>`;
+  const how = tk.mint === SOL_MINT ? 'Holders are airdropped SOL'
+    : isPaired(tk) ? `Paired on pump.fun: your coin trades against $${esc(tk.symbol)}, and holders are airdropped it`
+    : `Launches in SOL; Tide buys $${esc(tk.symbol)} for each airdrop`;
+  $('picksel').innerHTML = `${tokIcon(tk, 30)}<div><b>${esc(tk.symbol)}</b> <span class="dim">${esc(tk.name)}</span><div class="mono dim" style="font-size:11px">${esc(tk.mint)}</div></div><span class="pair mono pick-how">${how}</span>`;
+  refreshFirstBuy();
   $('picksel').classList.add('on');
   $('pickgrid').querySelectorAll('.tok').forEach((b) => b.classList.toggle('on', b.title.endsWith(tk.mint)));
 }
@@ -126,6 +136,9 @@ document.querySelectorAll('#devbuy button').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('#devbuy button').forEach((x) => x.classList.toggle('on', x === b));
   showCost(); refreshButton();
 }));
+function refreshFirstBuy() {
+  $('fblabel').innerHTML = isPaired(chosen) ? `First buy <span class="dim">· paid in $${esc(chosen.symbol)}, about this much SOL worth</span>` : 'First buy';
+}
 function showCost() {
   const total = 0.02 + devBuy + 0.025;
   $('cost').innerHTML = `You pay ≈ ${fmt(total, 3)} SOL: ${devBuy ? devBuy + ' SOL first buy · ' : ''}0.02 SOL to start your coin's wallet · ~0.025 SOL pump.fun network costs`;
@@ -157,7 +170,7 @@ $('f').onsubmit = async (e) => {
     step(i);
     const r = await fetch('/api/launch/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       user: wallet, name: $('name').value, symbol: $('symbol').value, description: $('desc').value,
-      twitter: $('x').value, website: $('web').value, pairMint: $('pair').value.trim(), devBuySol: devBuy, image: imageData,
+      twitter: $('x').value, website: $('web').value, pairSymbol: chosen ? chosen.symbol : '', pairMint: $('pair').value.trim(), devBuySol: devBuy, image: imageData,
     }) });
     const prep = await r.json();
     if (!r.ok) throw new Error(prep.error);

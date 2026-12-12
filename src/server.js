@@ -59,7 +59,7 @@ app.get('/api/tokens', async (req, res) => {
 });
 
 const isKey = (s) => { try { return new PublicKey(s).toBase58() === s; } catch { return false; } };
-const PUBLIC_COLS = `id, mint, pair_mint, pair_decimals, wallet, name, symbol, image, status, created_at, live_at,
+const PUBLIC_COLS = `id, mint, pair_mint, pair_decimals, quote_mint, quote_decimals, pair_symbol, wallet, name, symbol, image, status, created_at, live_at,
   fees_in::text, beat_bucket::text, pair_bucket::text, beat_tokens::text, pair_bought::text, pair_dripped::text,
   last_drip_at`;
 
@@ -88,6 +88,16 @@ function limited(ip, max = 12) {
 }
 
 const DEV_BUYS = [0, 0.1, 0.5, 1];
+const cleanMeta = (md) => { const o = { ...md }; for (const k of ['twitter', 'telegram', 'website', 'description']) if (!o[k]) delete o[k]; return o; };
+// The permanent wallet that signs Arweave uploads (made once, stored encrypted).
+async function uploaderSecret() {
+  const [r] = await db.q("select v from settings where k='arweave_signer'");
+  if (r) return vault.open(r.v).secretKey;
+  const w = vault.newWallet();
+  await db.q("insert into settings(k,v) values('arweave_signer',$1) on conflict (k) do nothing", [w.sealed]);
+  const [again] = await db.q("select v from settings where k='arweave_signer'");
+  return vault.open(again.v).secretKey;
+}
 const clean = (s, n) => String(s || '').trim().slice(0, n);
 const url = (s) => { s = clean(s, 200); if (!s) return ''; return /^https?:\/\//i.test(s) ? s : 'https://' + s; };
 
@@ -109,33 +119,49 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
     if (image.length > 4 * 1024 * 1024) return res.status(400).json({ error: 'Image must be 4 MB or smaller' });
 
     const pair = await chain.mintInfo(b.pairMint);
-    if (!pair.isSol && !cfg.DRY_RUN) {
-      try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
+    // Pair tokens pump.fun accepts as a quote launch truly paired (the coin trades against it).
+    // Anything else launches in SOL and Tide buys the pair token for each airdrop.
+    let quote = null;
+    if (!pair.isSol) {
+      try {
+        const q = await chain.resolveQuote(b.pairMint);
+        if (q.source !== 'sol') quote = q;
+      } catch {}
+      if (!quote && !cfg.DRY_RUN) {
+        try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
+      }
+    }
+    let devBuyQuote = null;
+    if (quote && devBuy > 0) {
+      const lpu = await chain.lamportsPerUnit(quote.mint, quote.decimals);
+      if (!(lpu > 0)) return res.status(400).json({ error: 'Could not price the pair token for the first buy' });
+      devBuyQuote = String(Math.floor((devBuy * 1e9) / lpu));
     }
     vault.newWallet(); // fails fast if MASTER_KEY is not set
     const md = { name, symbol, description: clean(b.description, 1000), twitter: url(b.twitter), telegram: url(b.telegram), website: url(b.website) };
     let uri, imageUrl = null;
     try {
-      uri = await chain.uploadMetadata({ image, mime: m[1], ...md });
-      if (!cfg.DRY_RUN) { try { imageUrl = (await (await fetch(uri)).json()).image || null; } catch {} }
+      // pump.fun no longer takes anonymous uploads, so metadata goes to Arweave (permanent, decentralised).
+      ({ uri, imageUrl } = await chain.uploadArweave({ image, signerSecret: await uploaderSecret(), meta: { ...cleanMeta(md), showName: true, createdOn: cfg.PUBLIC_URL || `https://${req.get('host')}` } }));
     } catch (e) {
-      // pump.fun's upload is unavailable: host the image and metadata on Tide instead.
-      console.warn('[prepare] pump.fun upload failed, self-hosting metadata:', e.message);
+      // Arweave unavailable: host the image and metadata on Tide instead.
+      console.warn('[prepare] Arweave upload failed, self-hosting metadata:', e.message);
       const base = cfg.PUBLIC_URL || `https://${req.get('host')}`;
       const id = require('crypto').randomBytes(9).toString('base64url');
       imageUrl = `${base}/m/${id}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`;
       uri = `${base}/m/${id}.json`;
-      const meta = { ...md, image: imageUrl, showName: true, createdOn: base };
-      for (const k of ['twitter', 'telegram', 'website']) if (!meta[k]) delete meta[k];
+      const meta = { ...cleanMeta(md), image: imageUrl, showName: true, createdOn: base };
       await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
     }
     const w = vault.newWallet();
-    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9) });
+    const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote });
     await db.q(
-      `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared')`,
-      [built.mint, b.pairMint, pair.decimals, w.pubkey, w.sealed, name, symbol, imageUrl, b.user, uri],
+      `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status,quote_mint,quote_program,quote_decimals,pair_symbol)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared',$11,$12,$13,$14)`,
+      [built.mint, b.pairMint, pair.decimals, w.pubkey, w.sealed, name, symbol, imageUrl, b.user, uri,
+        quote ? quote.mint : chain.SOL, quote ? quote.quoteTokenProgram : null, quote ? quote.decimals : 9, clean(b.pairSymbol, 16) || null],
     );
-    res.json({ mint: built.mint, wallet: w.pubkey, txs: built.txs });
+    res.json({ mint: built.mint, wallet: w.pubkey, txs: built.txs, paired: !!quote, devBuyQuote });
   } catch (e) {
     console.error('[prepare]', e.message);
     res.status(400).json({ error: /MASTER_KEY/.test(e.message) ? 'Launches are not switched on yet' : e.message });
@@ -160,6 +186,14 @@ app.post('/api/launch/submit', express.json({ limit: '64kb' }), async (req, res)
   }
 });
 
+// Paired coins hold buckets in their pair token; convert to SOL value for display.
+async function solView(c) {
+  const paired = c.quote_mint && c.quote_mint !== chain.SOL;
+  let r = 1;
+  if (paired) { try { r = await chain.lamportsPerUnit(c.quote_mint, c.quote_decimals); } catch { r = 0; } }
+  const v = (x) => String(Math.floor(Number(x || 0) * r));
+  return { paired, beat_bucket_sol: v(c.beat_bucket), pair_bucket_sol: v(c.pair_bucket) };
+}
 const holdersPaid = (events) => events.filter((e) => e.kind === 'drip').reduce((a, e) => a + (parseInt(e.note, 10) || 0), 0);
 
 const balCache = new Map();
@@ -185,7 +219,7 @@ app.get('/api/coins', async (_req, res) => {
   const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' order by fees_in desc, live_at desc limit 200`);
   const vols = await db.q("select project_id, coalesce(sum(lamports),0)::text as v from events where kind in ('support','trim','pulse') group by project_id");
   const vm = new Map(vols.map((v) => [v.project_id, v.v]));
-  res.json(await Promise.all(rows.map(async (c) => ({ ...c, beat_volume: vm.get(c.id) || '0', ticks: await engine.getTicks(c.id, 240) }))));
+  res.json(await Promise.all(rows.map(async (c) => ({ ...c, ...(await solView(c)), beat_volume: vm.get(c.id) || '0', ticks: await engine.getTicks(c.id, 240) }))));
 });
 
 app.get('/api/featured', async (_req, res) => {
@@ -202,7 +236,7 @@ app.get('/api/coin/:mint', async (req, res) => {
   const [v] = await db.q("select coalesce(sum(lamports),0)::text as v from events where project_id=$1 and kind in ('support','trim','pulse')", [p.id]);
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
   res.json({
-    ...p, events, ticks: await engine.getTicks(p.id),
+    ...p, ...(await solView(p)), events, ticks: await engine.getTicks(p.id),
     beat_volume: v.v,
     holders_paid: holdersPaid(allDrips.map((d) => ({ ...d, kind: 'drip' }))),
     next_drip_at: engine.nextDropAt(),
@@ -225,10 +259,14 @@ async function airdroppedSol(projectId) {
 
 // Platform totals across every coin, for the home dashboard.
 app.get('/api/overview', async (_req, res) => {
-  const [t] = await db.q(`select count(*)::int as coins, coalesce(sum(fees_in),0)::text as fees,
-    coalesce(sum(pair_bucket),0)::text as pot, coalesce(sum(beat_bucket),0)::text as beat_ready,
-    count(*) filter (where pair_bucket >= $1)::int as dropping
-    from projects where status='live'`, [String(cfg.MIN_DRIP_LAMPORTS)]);
+  const live = await db.q(`select ${PUBLIC_COLS} from projects where status='live'`);
+  let fees = 0n, pot = 0n, beatReady = 0n, dropping = 0;
+  for (const c of live) {
+    const v = await solView(c);
+    fees += BigInt(c.fees_in); pot += BigInt(v.pair_bucket_sol); beatReady += BigInt(v.beat_bucket_sol);
+    if (BigInt(v.pair_bucket_sol) >= BigInt(cfg.MIN_DRIP_LAMPORTS)) dropping++;
+  }
+  const t = { coins: live.length, fees: String(fees), pot: String(pot), beat_ready: String(beatReady), dropping };
   const [v] = await db.q("select coalesce(sum(lamports),0)::text as v, count(*)::int as n from events where kind in ('support','trim','pulse')");
   const drips = await db.q("select note from events where kind='drip'");
   const events = await db.q(

@@ -47,6 +47,32 @@ async function withProject(p, fn) {
   }
 }
 
+// Paired coins are quoted in their pair token on pump.fun: fees, the beat's bucket and the
+// airdrop pot are all held in that token (base units). SOL coins keep everything in lamports.
+// Events and fees_in are always recorded in lamports (SOL value) so totals add up across coins.
+const isPaired = (p) => !!p.quote_mint && p.quote_mint !== chain.SOL;
+const quoteOf = (p) => ({ mint: p.quote_mint, program: p.quote_program, decimals: p.quote_decimals });
+async function rate(p) { return isPaired(p) ? chain.lamportsPerUnit(p.quote_mint, p.quote_decimals) : 1; } // lamports per unit
+const toSol = (units, r) => B(Math.floor(Number(units) * r));
+const fromSol = (lamports, r) => (r > 0 ? B(Math.ceil(Number(lamports) / r)) : 0n);
+
+// Paired coin wallets earn fees in the pair token, so they top up their own SOL for gas/rent
+// by swapping a little of a bucket. Returns pair-token units spent.
+async function ensureSol(p, kp, needLamports, col) {
+  const have = B(await chain.solBalance(p.wallet));
+  if (have >= B(needLamports)) return 0n;
+  const r = await rate(p);
+  const want = fromSol(B(needLamports) - have + 5_000_000n, r);
+  const avail = B(p[col]);
+  const amt = want < avail ? want : avail;
+  if (amt <= 0n) return 0n;
+  const sw = await chain.swap(kp, p.quote_mint, chain.SOL, amt);
+  await db.q(`update projects set ${col}=${col}+$2 where id=$1`, [p.id, String(-sw.inAmount)]);
+  p[col] = String(B(p[col]) - B(sw.inAmount));
+  await event(p, 'gas', { lamports: sw.outAmount, tokens: sw.inAmount, sig: sw.sig, note: 'swapped for transaction fees and rent' });
+  return B(sw.inAmount);
+}
+
 // 1. Launched coins: Tide sends the lock (100% of creator fees to the coin wallet,
 //    which pump allows to be set only once), then the coin goes live.
 const lockTried = new Map();
@@ -63,7 +89,7 @@ async function lockTick() {
       const last = lockTried.get(p.id) || 0;
       if (Date.now() - last < 60_000) return; // one attempt a minute
       lockTried.set(p.id, Date.now());
-      const sig = await chain.lockFees(p.mint, vault.open(p.wallet_sealed));
+      const sig = await chain.lockFees(p.mint, vault.open(p.wallet_sealed), isPaired(p) ? quoteOf(p) : null);
       log('lock sent', p.mint, sig);
     });
   }
@@ -74,21 +100,27 @@ async function claimTick() {
   for (const p of await db.q("select * from projects where status='live'")) {
     await withProject(p, async () => {
       const kp = vault.open(p.wallet_sealed);
-      const { lamports, sig } = await chain.claimFees(p.mint, kp);
-      if (!lamports || lamports <= 0) return;
-      const total = B(lamports);
-      const cut = (total * B(cfg.PLATFORM_FEE_BPS)) / 10000n;
+      const paired = isPaired(p);
+      const got = paired ? await chain.claimFeesQuote(p.mint, kp, quoteOf(p)) : await chain.claimFees(p.mint, kp);
+      const total = B(paired ? got.amount : got.lamports);
+      if (total <= 0n) return;
+      const r = await rate(p);
+      const cut = paired ? 0n : (total * B(cfg.PLATFORM_FEE_BPS)) / 10000n; // platform cut is SOL coins only
       const rest = total - cut;
       const beat = (rest * B(cfg.BEAT_BPS)) / 10000n;
       const pair = rest - beat;
+      const solValue = toSol(total, r);
       await db.q(
         'update projects set fees_in=fees_in+$2, beat_bucket=beat_bucket+$3, pair_bucket=pair_bucket+$4, platform_cut=platform_cut+$5 where id=$1',
-        [p.id, String(total), String(beat), String(pair), String(cut)],
+        [p.id, String(solValue), String(beat), String(pair), String(cut)],
       );
-      await event(p, 'fees', { lamports: total, sig, note: `${s(beat)} beat / ${s(pair)} pair${cut ? ` / ${s(cut)} platform` : ''}` });
+      await event(p, 'fees', {
+        lamports: solValue, tokens: paired ? total : null, sig: got.sig,
+        note: `${s(toSol(beat, r))} beat / ${s(toSol(pair, r))} pair${cut ? ` / ${s(cut)} platform` : ''}`,
+      });
 
       const owed = B(p.platform_cut) + cut;
-      if (cfg.PLATFORM_WALLET && owed >= 50_000_000n) {
+      if (!paired && cfg.PLATFORM_WALLET && owed >= 50_000_000n) {
         await chain.transferSol(kp, cfg.PLATFORM_WALLET, Number(owed));
         await db.q('update projects set platform_cut=platform_cut+$2 where id=$1', [p.id, String(-owed)]);
       }
@@ -103,8 +135,13 @@ async function claimTick() {
 async function beatTick() {
   for (const p of await db.q("select * from projects where status='live'")) {
     await withProject(p, async () => {
-      const coin = await chain.mintInfo(p.mint);
-      const price = await chain.price(p.mint, coin.decimals);
+      const paired = isPaired(p);
+      const r = await rate(p);
+      // Price in SOL per whole coin, for the chart and the strategy alike.
+      let price;
+      if (paired) price = ((await chain.curveState(p.mint, quoteOf(p))).unitsPerCoin * r) / 1e9;
+      else price = await chain.price(p.mint, (await chain.mintInfo(p.mint)).decimals);
+      if (!(price > 0)) return;
       pushTick(p.id, price);
       const ema = p.ema == null ? price : p.ema + cfg.EMA_ALPHA * (price - p.ema);
       await db.q('update projects set ema=$2 where id=$1', [p.id, ema]);
@@ -115,22 +152,31 @@ async function beatTick() {
       const bucket = B(p.beat_bucket);
       const held = B(p.beat_tokens);
       const kp = vault.open(p.wallet_sealed);
+      const minTrade = paired ? fromSol(cfg.MIN_TRADE_LAMPORTS, r) : B(cfg.MIN_TRADE_LAMPORTS);
+
+      if (paired) await ensureSol(p, kp, 6_000_000, 'beat_bucket'); // keep ~0.006 SOL for fees
 
       const spendable = async (want) => {
-        const bal = B(await chain.solBalance(p.wallet));
-        const free = minus(bal, B(cfg.GAS_RESERVE_LAMPORTS) + B(p.pair_bucket));
-        return want < free ? want : free;
+        const bal = paired ? B(await chain.tokenBal(p.wallet, p.quote_mint, p.quote_program)) : B(await chain.solBalance(p.wallet));
+        const reserve = paired ? B(p.pair_bucket) : B(cfg.GAS_RESERVE_LAMPORTS) + B(p.pair_bucket);
+        const free = minus(bal, reserve);
+        const cap = B(p.beat_bucket);
+        const lim = want < cap ? want : cap;
+        return lim < free ? lim : free;
       };
+      const trade = (side, amt) => (paired
+        ? chain.swapQuote(kp, p.mint, quoteOf(p), side, amt)
+        : side === 'buy' ? chain.swap(kp, chain.SOL, p.mint, amt) : chain.swap(kp, p.mint, chain.SOL, amt));
       const buy = async (kind, want) => {
         const amt = await spendable(want);
-        if (amt < B(cfg.MIN_TRADE_LAMPORTS)) return;
-        const r = await chain.swap(kp, chain.SOL, p.mint, amt);
+        if (amt < minTrade || amt <= 0n) return;
+        const t = await trade('buy', amt);
         const sets = kind === 'pulse' ? ', last_pulse_at=now()' : '';
         await db.q(
           `update projects set beat_bucket=beat_bucket+$2, beat_tokens=beat_tokens+$3, last_trade_at=now()${sets} where id=$1`,
-          [p.id, String(-r.inAmount), String(r.outAmount)],
+          [p.id, String(-t.inAmount), String(t.outAmount)],
         );
-        await event(p, kind, { lamports: r.inAmount, tokens: r.outAmount, price, sig: r.sig });
+        await event(p, kind, { lamports: toSol(t.inAmount, r), tokens: t.outAmount, price, sig: t.sig });
       };
 
       if (cooled && price < ema * (1 - cfg.DIP_PCT)) {
@@ -139,11 +185,11 @@ async function beatTick() {
       if (cooled && held > 0n && price > ema * (1 + cfg.RIP_PCT)) {
         const amt = (held * B(Math.round(cfg.TRIM_FRACTION * 1000))) / 1000n;
         if (amt <= 0n) return;
-        const r = await chain.swap(kp, p.mint, chain.SOL, amt);
+        const t = await trade('sell', amt);
         await db.q('update projects set beat_bucket=beat_bucket+$2, beat_tokens=beat_tokens+$3, last_trade_at=now() where id=$1', [
-          p.id, String(r.outAmount), String(-r.inAmount),
+          p.id, String(t.outAmount), String(-t.inAmount),
         ]);
-        return event(p, 'trim', { lamports: r.outAmount, tokens: r.inAmount, price, sig: r.sig });
+        return event(p, 'trim', { lamports: toSol(t.outAmount, r), tokens: t.inAmount, price, sig: t.sig });
       }
       if (pulseDue) {
         await db.q('update projects set last_pulse_at=now() where id=$1', [p.id]);
@@ -153,16 +199,19 @@ async function beatTick() {
   }
 }
 
-// 4. Pair drips: buy the creator's chosen pair token with the pair bucket and
-//    send it to holders pro-rata. Holders below MIN_HOLDING_PCT of supply are skipped.
+// 4. Airdrops: SOL coins buy the creator's chosen pair token with the pot; paired coins
+//    already hold it (their fees arrive in it). Either way it goes to holders pro-rata.
+//    Holders below MIN_HOLDING_PCT of supply are skipped.
 async function dripTick() {
   const slot = slotStart();
   const rows = await db.q("select * from projects where status='live'");
   for (const p of rows) {
     if (doneSlot.get(p.id) === slot) continue;
     if (p.last_drip_at && new Date(p.last_drip_at).getTime() >= slot) { doneSlot.set(p.id, slot); continue; }
+    const paired = isPaired(p);
+    const r = paired ? await rate(p).catch(() => 0) : 1;
     // Too little in the pot to be worth the fees: it rolls over to the next airdrop.
-    if (B(p.pair_bucket) < B(cfg.MIN_DRIP_LAMPORTS)) { doneSlot.set(p.id, slot); continue; }
+    if (toSol(p.pair_bucket, r) < B(cfg.MIN_DRIP_LAMPORTS)) { doneSlot.set(p.id, slot); continue; }
     await withProject(p, async () => {
       doneSlot.set(p.id, slot); // marked only once the airdrop really starts; a busy coin is retried next tick
       const kp = vault.open(p.wallet_sealed);
@@ -176,34 +225,45 @@ async function dripTick() {
         .slice(0, cfg.MAX_DRIP_RECIPIENTS);
       if (!list.length) return;
 
-      // New token accounts cost rent; keep that under 30% of the drip by dropping the smallest holders.
-      const bucket = B(p.pair_bucket);
+      // New token accounts cost rent (in SOL); keep that under 30% of the drop by dropping the smallest holders.
+      const potSol = toSol(p.pair_bucket, r);
       const missing = await chain.missingAtas(list.map((h) => h.owner), p.pair_mint, pair.programId);
       const rentFor = (l) => B(l.filter((h) => missing.has(h.owner)).length) * B(cfg.ATA_RENT_LAMPORTS);
-      while (list.length > 1 && rentFor(list) * 10n > bucket * 3n) list.pop();
-      const spend = bucket - rentFor(list);
-      if (spend <= 0n) return;
+      while (list.length > 1 && rentFor(list) * 10n > potSol * 3n) list.pop();
 
-      let payout = spend;
-      let buySig = null;
-      if (!pair.isSol) {
-        const r = await chain.swap(kp, chain.SOL, p.pair_mint, spend);
-        payout = r.outAmount;
-        buySig = r.sig;
-        await event(p, 'pair_buy', { lamports: spend, tokens: r.outAmount, sig: r.sig });
+      let payout, buySig = null, spentFromPot;
+      if (paired) {
+        // Pay the rent in SOL by swapping a slice of the pot, then airdrop the rest as is.
+        await ensureSol(p, kp, rentFor(list) + 6_000_000n, 'pair_bucket');
+        payout = B(p.pair_bucket);
+        spentFromPot = payout;
+      } else {
+        const bucket = B(p.pair_bucket);
+        const spend = bucket - rentFor(list);
+        if (spend <= 0n) return;
+        payout = spend;
+        spentFromPot = bucket;
+        if (!pair.isSol) {
+          const sw = await chain.swap(kp, chain.SOL, p.pair_mint, spend);
+          payout = sw.outAmount;
+          buySig = sw.sig;
+          await event(p, 'pair_buy', { lamports: spend, tokens: sw.outAmount, sig: sw.sig });
+        }
       }
+      if (payout <= 0n) return;
       await db.q('update projects set pair_bucket=pair_bucket+$2, pair_bought=pair_bought+$3, last_drip_at=now() where id=$1', [
-        p.id, String(-bucket), String(payout),
+        p.id, String(-spentFromPot), String(payout),
       ]);
 
-      // Include anything left over from an earlier partly failed drip.
+      // Include anything left over from an earlier partly failed drop.
       const leftover = minus(B(p.pair_bought), B(p.pair_dripped));
       const pot = payout + leftover;
       const total = list.reduce((a, h) => a + h.amount, 0n);
-      const shares = list.map((h) => ({ owner: h.owner, amount: (pot * h.amount) / total })).filter((s) => s.amount > 0n);
+      const shares = list.map((h) => ({ owner: h.owner, amount: (pot * h.amount) / total })).filter((x) => x.amount > 0n);
       const { sigs, sent, paid } = await chain.airdrop(kp, p.pair_mint, pair, shares);
       await db.q('update projects set pair_dripped=pair_dripped+$2 where id=$1', [p.id, String(sent)]);
-      await event(p, 'drip', { lamports: pair.isSol ? sent : null, tokens: pair.isSol ? null : sent, sig: sigs[0] || buySig, note: `${paid} holders` });
+      const sentSol = pair.isSol ? sent : paired ? toSol(sent, r) : null;
+      await event(p, 'drip', { lamports: sentSol, tokens: pair.isSol ? null : sent, sig: sigs[0] || buySig, note: `${paid} holders` });
       log('drip', p.mint, `${paid} holders`);
     });
   }

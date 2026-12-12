@@ -24,12 +24,18 @@ function s(mint) {
 }
 
 const balances = new Map();
+// Paired-coin simulation: USDC and xStock-style mints (Xs...) count as pump.fun quotes.
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const toks = new Map(); // owner:mint -> base units
+const tk = (o, m) => toks.get(o + ':' + m) || 0n;
+const addTk = (o, m, v) => toks.set(o + ':' + m, tk(o, m) + BigInt(v));
+const lpu = (m) => (m === USDC ? 1e9 / 150 / 1e6 : 1e9 / 1200 / 1e8 * 3); // lamports per base unit
 module.exports = {
   SOL,
   async solBalance(pk) { return pk.startsWith('DemoWa11et') ? 5_000_000_000 : balances.get(pk) ?? 30_000_000; },
   _add(pk, l) { balances.set(pk, (balances.get(pk) ?? 30_000_000) + Number(l)); },
   async mintInfo(mint) {
-    return { programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), decimals: mint === SOL ? 9 : 6, supply: 1_000_000_000_000_000n, isSol: mint === SOL };
+    return { programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), decimals: mint === SOL ? 9 : mint.startsWith('Xs') ? 8 : 6, supply: 1_000_000_000_000_000n, isSol: mint === SOL };
   },
   async checkLock(mint) {
     return locked.has(mint) ? { ok: true, holders: [] } : { ok: false, reason: 'Waiting for the fee lock' };
@@ -41,6 +47,36 @@ module.exports = {
   async buildLaunch() {
     const mint = Keypair.generate().publicKey.toBase58();
     return { mint, txs: [Buffer.from('sim-create').toString('base64'), Buffer.from('sim-fund').toString('base64')] };
+  },
+  async supportedQuotes() { return [{ mint: SOL, source: 'sol' }, { mint: USDC, source: 'global' }]; },
+  async resolveQuote(mint) {
+    if (mint !== USDC && !mint.startsWith('Xs')) throw new Error('not a quote mint');
+    return { mint, source: 'quoteControl', decimals: mint === USDC ? 6 : 8, quoteTokenProgram: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', pumpCoin: false, depth: 0 };
+  },
+  async lamportsPerUnit(mint) { return mint === SOL ? 1 : lpu(mint); },
+  async claimFeesQuote(_mint, kp, quote) {
+    const lamports = 5_000_000 + Math.random() * 60_000_000;
+    const amount = BigInt(Math.floor(lamports / lpu(quote.mint)));
+    addTk(kp.publicKey.toBase58(), quote.mint, amount);
+    return { amount, sig: sig() };
+  },
+  async curveState(mint, quote) { return { complete: false, unitsPerCoin: (s(mint).price * 1e9) / lpu(quote.mint) }; },
+  async swapQuote(kp, mint, quote, side, amount) {
+    const st = s(mint), unitsPerCoin = (st.price * 1e9) / lpu(quote.mint), o = kp.publicKey.toBase58();
+    if (side === 'buy') {
+      const out = BigInt(Math.floor((Number(amount) / unitsPerCoin) * 1e6));
+      addTk(o, quote.mint, -BigInt(amount)); st.price *= 1.01;
+      return { sig: sig(), inAmount: BigInt(amount), outAmount: out };
+    }
+    const out = BigInt(Math.floor((Number(amount) / 1e6) * unitsPerCoin));
+    addTk(o, quote.mint, out); st.price *= 0.99;
+    return { sig: sig(), inAmount: BigInt(amount), outAmount: out };
+  },
+  async tokenBal(owner, mint) { return mint === SOL ? BigInt(await module.exports.solBalance(owner)) : tk(owner, mint); },
+  async uploadArweave({ meta }) {
+    if (process.env.SIM_ARWEAVE_FAIL === '1') throw new Error('Arweave free allowance used up');
+    const id = 'sim' + rnd() + rnd();
+    return { uri: 'https://arweave.net/' + id, imageUrl: 'https://arweave.net/' + id + 'img' };
   },
   async submitSigned(txs) { return txs.map(() => sig()); },
   async lockFees(mint) { locked.add(mint); return sig(); },
