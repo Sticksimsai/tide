@@ -20,12 +20,21 @@ app.get('/use', (_req, res) => res.redirect(301, '/launch'));
 app.get('/m/:file', async (req, res) => {
   const [, id, ext] = /^([\w-]+)\.(json|png|jpg|gif|webp)$/.exec(req.params.file) || [];
   if (!id) return res.status(404).end();
-  const [r] = await db.q('select mime, image, meta from media where id=$1', [id]);
-  if (!r) return res.status(404).end();
+  // A new coin's picture is fetched by hundreds of bots at once: read it from the database once,
+  // then answer everyone from memory.
+  if (!mediaCache.has(id)) {
+    if (mediaCache.size >= 300) mediaCache.delete(mediaCache.keys().next().value);
+    mediaCache.set(id, db.q('select mime, image, meta from media where id=$1', [id])
+      .then(([r]) => (r ? { mime: r.mime, meta: r.meta, buf: Buffer.from(r.image, 'base64') } : null))
+      .catch(() => { mediaCache.delete(id); return null; }));
+  }
+  const r = await mediaCache.get(id);
+  if (!r) { mediaCache.delete(id); return res.status(404).end(); }
   res.set('Cache-Control', 'public, max-age=31536000, immutable').set('Access-Control-Allow-Origin', '*');
   if (ext === 'json') return res.type('application/json').send(r.meta);
-  res.type(r.mime).send(Buffer.from(r.image, 'base64'));
+  res.type(r.mime).send(r.buf);
 });
+const mediaCache = new Map();
 
 // Pair-token picker: popular tokens with icons, and search, from Jupiter's token list.
 const tokCache = new Map();
@@ -166,10 +175,14 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       if (cfg.METADATA === 'arweave') console.warn('[prepare] Arweave upload failed, self-hosting metadata:', e.message);
       const base = cfg.PUBLIC_URL || `https://${req.get('host')}`;
       const id = require('crypto').randomBytes(9).toString('base64url');
-      imageUrl = `${base}/m/${id}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`;
+      // Stored small (512px WebP, under 90 KB) so serving it to every bot at launch stays cheap.
+      let mime = m[1], ext = m[2] === 'jpeg' ? 'jpg' : m[2], b64 = m[3];
+      try { b64 = (await require('./chain').shrinkImage(Buffer.from(m[3], 'base64'))).toString('base64'); mime = 'image/webp'; ext = 'webp'; }
+      catch (err) { console.warn('[prepare] could not shrink image:', err.message); }
+      imageUrl = `${base}/m/${id}.${ext}`;
       uri = `${base}/m/${id}.json`;
       const meta = { ...cleanMeta(md), image: imageUrl, showName: true, createdOn: base };
-      await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
+      await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, mime, b64, JSON.stringify(meta)]);
     }
     const w = vault.newWallet();
     if (needSwap) {
