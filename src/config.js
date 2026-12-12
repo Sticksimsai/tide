@@ -11,7 +11,7 @@ module.exports = {
   GAS_PAYER_SECRET: process.env.GAS_PAYER_SECRET || '', // base58 key of a small SOL wallet that pays claim fees for empty coin wallets
   MASTER_KEY: process.env.MASTER_KEY || '', // 64 hex chars, encrypts project wallet keys
   MAIN_MINT: process.env.MAIN_MINT || '44UJSKZMPFE221ejFb5CDP8CW8hjLPzHyB4PpwKQpump', // $TIDE, the launchpad's own token
-  MAIN_CA_PUBLIC: process.env.MAIN_CA_PUBLIC === '1', // show/copy the $TIDE address in the header; off until launch
+  MAIN_CA_PUBLIC: process.env.MAIN_CA_PUBLIC !== '0', // show/copy the $TIDE address in the header (set to 0 to hide)
   HIDDEN_MINTS: (process.env.HIDDEN_MINTS || 'EXQb6BJbfu5ryaLrnJf3SZJ8t1CSPqWZMBEx3kAbvxmC').split(',').map((s) => s.trim()).filter(Boolean), // coins not listed on the site
   METADATA: process.env.METADATA || 'self', // 'self' = hosted by Tide (instant); 'arweave' = permanent but slow to appear
   FEATURED_MINT: process.env.FEATURED_MINT || '', // coin shown on the home dashboard (default: most fees)
