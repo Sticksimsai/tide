@@ -249,6 +249,15 @@ async function buildLaunch({ user, coinWallet, name, symbol, uri, devBuyLamports
   }).compileToV0Message());
   const size = a.serialize().length;
   if (size > 1232) throw new Error('Name, ticker or links are too long to fit in one transaction');
+  // Dry-run the launch on mainnet before the wallet ever opens.
+  const sim = await conn.simulateTransaction(a, { sigVerify: false, replaceRecentBlockhash: true });
+  if (sim.value.err) {
+    const logs = (sim.value.logs || []).slice(-8).join(' | ');
+    console.error('[launch sim]', JSON.stringify(sim.value.err), logs);
+    if (/insufficient|InsufficientFunds|0x1\b/i.test(JSON.stringify(sim.value.err) + logs)) throw new Error('Not enough SOL in your wallet for this launch');
+    throw new Error('Launch check failed on-chain: ' + JSON.stringify(sim.value.err));
+  }
+  console.log('[launch sim] ok,', sim.value.unitsConsumed, 'CU,', size, 'bytes');
   return { mint: mint.publicKey.toBase58(), txs: [a, f].map((t) => Buffer.from(t.serialize()).toString('base64')) };
 }
 
