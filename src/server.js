@@ -152,7 +152,7 @@ app.post('/api/launch/submit', express.json({ limit: '64kb' }), async (req, res)
     const sigs = await chain.submitSigned(txs, { user: p.creator, mint });
     await db.q("update projects set status='locking' where id=$1", [p.id]);
     await engine.event(p, 'launch', { sig: sigs[0], note: 'Launched on pump.fun' });
-    engine.lockTick().catch(() => {}); // lock right away rather than waiting for the loop
+    engine.kickLock(); // lock right away rather than waiting for the loop
     res.json({ ok: true, mint, sig: sigs[0] });
   } catch (e) {
     console.error('[submit]', e.message);
@@ -178,7 +178,7 @@ app.get('/api/coins', async (_req, res) => {
   const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' order by fees_in desc, live_at desc limit 200`);
   const vols = await db.q("select project_id, coalesce(sum(lamports),0)::text as v from events where kind in ('support','trim','pulse') group by project_id");
   const vm = new Map(vols.map((v) => [v.project_id, v.v]));
-  res.json(rows.map((c) => ({ ...c, beat_volume: vm.get(c.id) || '0', ticks: engine.getTicks(c.id).filter((_, i, a) => i >= a.length - 240) })));
+  res.json(await Promise.all(rows.map(async (c) => ({ ...c, beat_volume: vm.get(c.id) || '0', ticks: await engine.getTicks(c.id, 240) }))));
 });
 
 app.get('/api/featured', async (_req, res) => {
@@ -195,7 +195,7 @@ app.get('/api/coin/:mint', async (req, res) => {
   const [v] = await db.q("select coalesce(sum(lamports),0)::text as v from events where project_id=$1 and kind in ('support','trim','pulse')", [p.id]);
   const allDrips = await db.q("select note from events where project_id=$1 and kind='drip'", [p.id]);
   res.json({
-    ...p, events, ticks: engine.getTicks(p.id),
+    ...p, events, ticks: await engine.getTicks(p.id),
     beat_volume: v.v,
     holders_paid: holdersPaid(allDrips.map((d) => ({ ...d, kind: 'drip' }))),
     next_drip_at: engine.nextDropAt(),

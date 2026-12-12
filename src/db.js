@@ -57,6 +57,8 @@ async function init() {
   await pool.query(`create table if not exists media (
       id text primary key, mime text not null, image text not null, meta text not null,
       created_at timestamptz not null default now())`);
+  await pool.query(`create table if not exists ticks (project_id int not null, at bigint not null, price double precision not null)`);
+  await pool.query(`create index if not exists ticks_project_at on ticks(project_id, at)`);
   // Columns added after the first deploy.
   for (const col of ['creator text', 'uri text']) {
     await pool.query(`alter table projects add column if not exists ${col}`);
@@ -64,4 +66,27 @@ async function init() {
 }
 
 const q = (text, params) => pool.query(text, params).then((r) => r.rows);
-module.exports = { init, q };
+
+// Only one engine may run at a time (a redeploy briefly runs two copies).
+// A Postgres advisory lock held on its own connection decides the leader.
+async function becomeLeader(onLeader) {
+  if (!cfg.DATABASE_URL) return onLeader(); // in-memory DB: single process
+  const { Client } = require('pg');
+  const external = /\.render\.com|amazonaws|supabase|neon\.tech/.test(cfg.DATABASE_URL);
+  const tryOnce = async () => {
+    const c = new Client({ connectionString: cfg.DATABASE_URL, ssl: external ? { rejectUnauthorized: false } : false });
+    try {
+      await c.connect();
+      const { rows } = await c.query('select pg_try_advisory_lock(7310431) as ok');
+      if (rows[0].ok) {
+        c.on('error', () => process.exit(1)); // lost the lock connection: restart rather than run blind
+        console.log('engine: leader');
+        return onLeader();
+      }
+      await c.end();
+    } catch (e) { try { await c.end(); } catch {} console.error('engine: lock check failed', e.message); }
+    setTimeout(tryOnce, 10_000);
+  };
+  tryOnce();
+}
+module.exports = { init, q, becomeLeader };

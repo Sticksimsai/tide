@@ -8,16 +8,18 @@ const chain = cfg.DRY_RUN ? require('./sim') : require('./chain');
 // Postgres and on the in-memory test database alike.
 const busy = new Set();
 
-// Price samples per coin for the candle charts (about 2h at a 5s beat).
-const ticks = new Map();
+// Price samples per coin for the candle charts, kept in Postgres so charts survive restarts.
 const MAX_TICKS = 1500;
 function pushTick(id, price) {
-  const a = ticks.get(id) || [];
-  a.push([Date.now(), price]);
-  if (a.length > MAX_TICKS) a.splice(0, a.length - MAX_TICKS);
-  ticks.set(id, a);
+  db.q('insert into ticks(project_id, at, price) values($1,$2,$3)', [id, String(Date.now()), price]).catch(() => {});
 }
-const getTicks = (id) => ticks.get(id) || [];
+async function getTicks(id, limit = MAX_TICKS) {
+  const rows = await db.q('select at::text, price from ticks where project_id=$1 order by at desc limit $2', [id, limit]);
+  return rows.reverse().map((r) => [Number(r.at), r.price]);
+}
+async function pruneTicks() {
+  await db.q('delete from ticks where at < $1', [String(Date.now() - 3 * 86400_000)]);
+}
 
 // Airdrops run on one shared clock for every coin: :00, :15, :30, :45 (DRIP_EVERY_MS).
 const slotStart = (now = Date.now()) => Math.floor(now / cfg.DRIP_EVERY_MS) * cfg.DRIP_EVERY_MS;
@@ -215,7 +217,15 @@ function every(ms, fn) {
   setTimeout(run, 1000);
 }
 
+let leader = false;
+// Called right after a launch so the lock goes out without waiting for the loop (leader only).
+function kickLock() { if (leader) lockTick().catch(() => {}); }
 function start() {
+  db.becomeLeader(run);
+}
+function run() {
+  leader = true;
+  every(60 * 60_000, pruneTicks);
   every(cfg.LOCK_CHECK_EVERY_MS, lockTick);
   every(cfg.CLAIM_EVERY_MS, claimTick);
   every(cfg.BEAT_TICK_MS, beatTick);
@@ -223,4 +233,4 @@ function start() {
   log(`engine started${cfg.DRY_RUN ? ' (DRY_RUN, simulated chain)' : ''}`);
 }
 
-module.exports = { start, chain, getTicks, event, nextDropAt, lockTick, claimTick, beatTick, dripTick };
+module.exports = { start, chain, getTicks, event, nextDropAt, kickLock, lockTick, claimTick, beatTick, dripTick };

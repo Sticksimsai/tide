@@ -264,7 +264,7 @@ table.rules td:first-child { color: var(--dim); width: 220px; }
 .wm-note { color: var(--dimmer); font-size: 12px; margin: 6px 2px 0; line-height: 1.5; }
 @media (max-width: 760px) { .xlink span { display: none; } .xlink { margin-left: 8px; } .wbal { display: none; } }
 .two.eq { grid-template-columns: 1fr 1fr; }
-.who { font-size: 12px; color: var(--dim); margin-top: 20px; min-height: 16px; }
-.who b { color: var(--fg); font-weight: 500; }
+.launch-who { font-size: 12px; color: var(--dim); margin-top: 20px; min-height: 16px; }
+.launch-who b { color: var(--fg); font-weight: 500; }
 .btn.big { margin-top: 10px; padding: 13px 20px; font-size: 14px; }
 .btn.wallet { background: var(--pair); color: #0a0a0b; }
