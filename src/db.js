@@ -65,7 +65,6 @@ async function init() {
     await pool.query(`alter table projects add column if not exists ${col}`);
   }
   // Coins taken off the site (they keep running; only the listings skip them).
-  const cfg = require('./config');
   for (const m of cfg.HIDDEN_MINTS) await pool.query('update projects set hidden=true where mint=$1', [m]);
 }
 
