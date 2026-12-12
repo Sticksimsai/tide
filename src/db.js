@@ -1,0 +1,59 @@
+const cfg = require('./config');
+
+let pool;
+async function init() {
+  if (cfg.DATABASE_URL) {
+    const { Pool } = require('pg');
+    // Render's internal URL (host like dpg-xxx-a) has no SSL; its external URL needs it.
+    const external = /\.render\.com|amazonaws|supabase|neon\.tech/.test(cfg.DATABASE_URL);
+    pool = new Pool({ connectionString: cfg.DATABASE_URL, ssl: external ? { rejectUnauthorized: false } : false });
+  } else {
+    // Coin wallet keys live in the database, so mainnet must never run on a throwaway one.
+    if (!cfg.DRY_RUN) throw new Error('DATABASE_URL is required unless DRY_RUN=1');
+    // In-memory Postgres for local runs and DRY_RUN.
+    const { newDb } = require('pg-mem');
+    const { Pool } = newDb().adapters.createPg();
+    pool = new Pool();
+  }
+  await pool.query(`
+    create table if not exists projects (
+      id serial primary key,
+      mint text not null,
+      pair_mint text not null,
+      pair_decimals int not null default 6,
+      wallet text not null unique,
+      wallet_sealed text not null,
+      name text, symbol text, image text,
+      status text not null default 'pending',  -- pending | live | paused
+      created_at timestamptz not null default now(),
+      live_at timestamptz,
+      fees_in bigint not null default 0,        -- lamports received from pump
+      beat_bucket bigint not null default 0,     -- lamports available to the beat
+      pair_bucket bigint not null default 0,     -- lamports waiting to buy the pair token
+      platform_cut bigint not null default 0,
+      beat_tokens numeric not null default 0,    -- coin tokens held by the beat (raw units)
+      pair_bought numeric not null default 0,    -- pair tokens bought (raw units)
+      pair_dripped numeric not null default 0,
+      ema double precision,
+      last_trade_at timestamptz,
+      last_pulse_at timestamptz,
+      last_drip_at timestamptz
+    );
+    create index if not exists projects_mint on projects(mint);
+    create table if not exists events (
+      id serial primary key,
+      project_id int not null,
+      kind text not null,      -- fees | support | trim | pulse | pair_buy | drip | lock
+      lamports bigint,
+      tokens numeric,
+      price double precision,
+      sig text,
+      note text,
+      at timestamptz not null default now()
+    );
+    create index if not exists events_project on events(project_id, id);
+  `);
+}
+
+const q = (text, params) => pool.query(text, params).then((r) => r.rows);
+module.exports = { init, q };

@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: tide
+    runtime: node
+    region: frankfurt
+    plan: starter            # must stay awake: the engine runs inside the web service
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/stats
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase: { name: tide-db, property: connectionString }
+      - key: MASTER_KEY        # 64 hex chars; back it up, lost key = lost wallets
+        sync: false
+      - key: RPC_URL           # e.g. a Helius mainnet URL
+        sync: false
+      - key: JUP_API_KEY       # optional, higher Jupiter rate limits
+        sync: false
+      - key: GAS_PAYER_SECRET  # base58 key of the small wallet that pays first claims
+        sync: false
+      - key: PLATFORM_WALLET   # optional, only used if PLATFORM_FEE_BPS > 0
+        sync: false
+      - key: SITE_NAME
+        value: Tide
+databases:
+  - name: tide-db
+    plan: basic-256mb
+    region: frankfurt

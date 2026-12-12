@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coins on Tide</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.svg">
+</head><body>
+<main class="page">
+  <h1>Coins on Tide</h1>
+  <div class="toolbar">
+    <span id="count">0 coins</span>
+    <input id="q" placeholder="Search by name, ticker or address" autocomplete="off">
+    <select id="sort">
+      <option value="vol">Most volume by the beat</option>
+      <option value="fees">Most creator fees</option>
+      <option value="drip">Most dripped</option>
+      <option value="new">Newest</option>
+    </select>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty" hidden>No coins live yet. <a href="/use" style="text-decoration:underline">Add the first one.</a></p>
+</main>
+<script src="/common.js"></script>
+<script>
+chrome('coins');
+let coins = [];
+const keyFor = { vol: (c) => Number(c.beat_volume), fees: (c) => Number(c.fees_in), drip: (c) => Number(c.pair_bought), new: (c) => new Date(c.live_at).getTime() };
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const k = keyFor[document.getElementById('sort').value];
+  const list = coins.filter((c) => !q || [c.name, c.symbol, c.mint].some((v) => (v || '').toLowerCase().includes(q))).sort((a, b) => k(b) - k(a));
+  document.getElementById('count').textContent = `${coins.length} coin${coins.length === 1 ? '' : 's'}`;
+  document.getElementById('empty').hidden = coins.length > 0;
+  const grid = document.getElementById('grid');
+  grid.innerHTML = list.map((c) => {
+    const last = c.ticks.at(-1);
+    return `<a class="card" href="/coin/${c.mint}">
+      <div class="hd">${c.image ? `<img src="${esc(c.image)}" alt="">` : '<span class="ph"></span>'}<span>${esc(c.name || short(c.mint))}</span><span class="tk">$${esc(c.symbol || '')}</span>
+        <span class="mc">${last ? compact(last[1] * PUMP_SUPPLY) + ' SOL' : '—'}</span></div>
+      <canvas data-m="${c.mint}"></canvas>
+      <div class="ft"><span>${fmt(lam(c.beat_volume), 2)} SOL by the beat</span><span>${fmt(lam(c.fees_in), 2)} SOL fees</span><span class="pair">◆ ${esc(pairName(c))} to holders</span></div>
+    </a>`;
+  }).join('');
+  grid.querySelectorAll('canvas').forEach((cv) => drawMini(cv, coins.find((c) => c.mint === cv.dataset.m).ticks));
+}
+async function load() { coins = await api('/api/coins'); render(); }
+document.getElementById('q').oninput = render;
+document.getElementById('sort').onchange = render;
+load(); setInterval(load, 4000);
+window.addEventListener('resize', render);
+</script>
+</body></html>

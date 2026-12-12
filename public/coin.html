@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coin · Tide</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.svg">
+</head><body>
+<main id="mount" style="flex:1;display:flex;flex-direction:column"></main>
+<script src="/common.js"></script>
+<script src="/dash.js"></script>
+<script>
+chrome('coin', { legend: true });
+startDashboard(location.pathname.split('/').pop(), document.getElementById('mount'));
+</script>
+</body></html>
