@@ -134,7 +134,7 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
         try { await chain.price(b.pairMint, pair.decimals); } catch { return res.status(400).json({ error: 'No swap route found for that pair token' }); }
       }
     }
-    let devBuyQuote = null, swapTx = null;
+    let devBuyQuote = null, swapTx = null, needSwap = false;
     if (quote && devBuy > 0) {
       // Paired first buy is paid in the pair token. If the wallet doesn't hold enough, the same
       // approval first swaps the SOL amount into it through Jupiter.
@@ -144,9 +144,7 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       const have = await chain.tokenBal(b.user, quote.mint, quote.quoteTokenProgram).catch(() => 0n);
       if (BigInt(have) >= need) devBuyQuote = String(need);
       else {
-        const sw = await chain.buildUserSwap(b.user, chain.SOL, quote.mint, Math.round(devBuy * 1e9));
-        swapTx = sw.tx;
-        devBuyQuote = String(sw.minOut);
+        needSwap = true; // built after the upload below, so its blockhash is fresh when the wallet signs
       }
     }
     vault.newWallet(); // fails fast if MASTER_KEY is not set
@@ -170,6 +168,11 @@ app.post('/api/launch/prepare', express.json({ limit: '6mb' }), async (req, res)
       await db.q('insert into media(id,mime,image,meta) values($1,$2,$3,$4)', [id, m[1], m[3], JSON.stringify(meta)]);
     }
     const w = vault.newWallet();
+    if (needSwap) {
+      const sw = await chain.buildUserSwap(b.user, chain.SOL, quote.mint, Math.round(devBuy * 1e9));
+      swapTx = sw.tx;
+      devBuyQuote = String(sw.minOut);
+    }
     const built = await chain.buildLaunch({ user: b.user, coinWallet: w.pubkey, name, symbol, uri, devBuyLamports: Math.round(devBuy * 1e9), quoteMint: quote ? quote.mint : null, devBuyQuote, buyAfterSwap: !!swapTx, mintSecret: mintKp.secretKey });
     await db.q(
       `insert into projects(mint,pair_mint,pair_decimals,wallet,wallet_sealed,name,symbol,image,creator,uri,status,quote_mint,quote_program,quote_decimals,pair_symbol)
