@@ -8,6 +8,7 @@ services:
     startCommand: npm start
     healthCheckPath: /api/stats
     envVars:
+      # Optional, add in the dashboard: JUP_API_KEY (Jupiter rate limits), PLATFORM_WALLET + PLATFORM_FEE_BPS
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
@@ -16,11 +17,7 @@ services:
         sync: false
       - key: RPC_URL           # e.g. a Helius mainnet URL
         sync: false
-      - key: JUP_API_KEY       # optional, higher Jupiter rate limits
-        sync: false
       - key: GAS_PAYER_SECRET  # base58 key of the small wallet that pays first claims
-        sync: false
-      - key: PLATFORM_WALLET   # optional, only used if PLATFORM_FEE_BPS > 0
         sync: false
       - key: SITE_NAME
         value: Tide
@@ -28,3 +25,7 @@ databases:
   - name: tide-db
     plan: basic-256mb
     region: frankfurt
+    postgresMajorVersion: "17"
+    databaseName: tide_db_931c
+    user: tide_db_931c_user
+    diskSizeGB: 1
