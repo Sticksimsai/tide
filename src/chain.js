@@ -425,13 +425,19 @@ async function marketTrades(mint, until, quoteMint) {
   const sigs = list.filter((s) => !s.err).map((s) => s.signature).reverse();
   const out = { last: list.length ? list[0].signature : until, trades: [] };
   if (!sigs.length) return out;
-  const txs = await conn.getParsedTransactions(sigs, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' });
+  // Asked for directly, since the client library rejects the newer transaction version (1).
+  const resp = await fetch(cfg.RPC_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(sigs.map((s, i) => ({ jsonrpc: '2.0', id: i, method: 'getTransaction', params: [s, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }] }))) });
+  const body = await resp.json();
+  if (!Array.isArray(body)) throw new Error('trade lookup failed: ' + JSON.stringify(body).slice(0, 150));
+  const txs = sigs.map((_, i) => { const r = body.find((b) => b.id === i); return r && r.result; });
+  if (txs.some((x) => !x)) { const bad = body.find((b) => b.error); if (bad) throw new Error('trade lookup failed: ' + JSON.stringify(bad.error).slice(0, 150)); }
   const paired = quoteMint && quoteMint !== SOL;
   const qMint = paired ? quoteMint : SOL;
   txs.forEach((tx, n) => {
     try {
       if (!tx || !tx.meta || tx.meta.err) return;
-      const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey.toBase58());
+      const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : String(k.pubkey)));
       const delta = (m) => {
         const d = new Map();
         for (const b of tx.meta.postTokenBalances || []) if (b.mint === m && b.owner) d.set(b.owner, (d.get(b.owner) || 0n) + BigInt(b.uiTokenAmount.amount));
