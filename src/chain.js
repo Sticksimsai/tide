@@ -304,3 +304,18 @@ module.exports.uploadMetadata = uploadMetadata;
 module.exports.buildLaunch = buildLaunch;
 module.exports.submitSigned = submitSigned;
 module.exports.lockFees = lockFees;
+
+// Tokens pump.fun accepts as a coin's quote (pair) right now.
+let quoteCache = null;
+async function supportedQuotes() {
+  if (quoteCache && Date.now() - quoteCache.at < 10 * 60_000) return quoteCache.list;
+  const list = (await online.fetchSupportedQuoteMints()).map((q) => ({ mint: q.mint.toBase58(), source: q.source }));
+  quoteCache = { at: Date.now(), list };
+  return list;
+}
+async function resolveQuote(mint) {
+  const r = await online.resolveQuoteMint(new PublicKey(mint));
+  return { mint: r.mint.toBase58(), source: r.source, decimals: r.decimals, quoteTokenProgram: r.quoteTokenProgram.toBase58(), pumpCoin: !!r.pumpQuote, depth: r.pumpQuote ? r.pumpQuote.depth : 0 };
+}
+module.exports.supportedQuotes = supportedQuotes;
+module.exports.resolveQuote = resolveQuote;

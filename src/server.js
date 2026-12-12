@@ -174,6 +174,13 @@ app.get('/api/balance/:addr', async (req, res) => {
   } catch { res.json({ sol: null }); }
 });
 
+app.get('/api/quotes', async (req, res) => {
+  try {
+    if (req.query.mint) return res.json(await chain.resolveQuote(String(req.query.mint)));
+    res.json(await chain.supportedQuotes());
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 app.get('/api/coins', async (_req, res) => {
   const rows = await db.q(`select ${PUBLIC_COLS} from projects where status='live' order by fees_in desc, live_at desc limit 200`);
   const vols = await db.q("select project_id, coalesce(sum(lamports),0)::text as v from events where kind in ('support','trim','pulse') group by project_id");
